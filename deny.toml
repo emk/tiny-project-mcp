@@ -1,0 +1,47 @@
+# Project policies.
+#
+# These policies can be enforced using `cargo deny check`.
+
+# Constrain the audited dep graph to the targets we actually build for.
+# This may be updated if we add more supported platforms.
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+]
+
+[advisories]
+ignore = []
+
+[licenses]
+# Allow common OSI-approved permissive (non-copyleft) licenses.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # Mozilla's CA root bundle ships under this Linux Foundation
+    # permissive data license; pulled in via `webpki-roots` (which
+    # arrives transitively through hudsucker's `rustls-client` and
+    # `tokio-tungstenite` dependencies).
+    "CDLA-Permissive-2.0",
+]
+
+[bans]
+deny = [
+    # OpenSSL has caused endless deployment and build problems. We use rustls
+    # for TLS everywhere.
+    { name = "openssl" },
+    { name = "openssl-sys" },
+]
+skip = [
+    # `miette` pulls in both 0.1.x (directly) and 0.2.x (via `textwrap`).
+    # Nothing we can do about it at our level.
+    { name = "unicode-width" },
+]
