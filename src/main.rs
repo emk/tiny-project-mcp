@@ -2,6 +2,7 @@ use clap::{Parser, Subcommand};
 
 mod cmd;
 mod prelude;
+mod projects;
 mod safe_names;
 mod users;
 
