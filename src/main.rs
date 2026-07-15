@@ -1,3 +1,8 @@
+//! CLI sandbox + project management MCP server for LLM chat UIs.
+//!
+//! This binary provides a command-line interface for managing sandboxed
+//! projects and serving them via the MCP protocol.
+
 use clap::{Parser, Subcommand};
 
 mod cmd;

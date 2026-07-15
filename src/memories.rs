@@ -170,9 +170,7 @@ impl MemoryManager {
     pub fn read_memory(&self, name: &SafeName) -> Result<Memory> {
         let path = self.memory_path(name);
         parse_memory_file(&path).ok_or_else(|| {
-            miette::miette!(
-                "memory '{name}' not found or could not be parsed"
-            )
+            miette::miette!("memory '{name}' not found or could not be parsed")
         })
     }
 
@@ -240,7 +238,7 @@ impl MemoryManager {
 ///
 /// Returns `(front_matter_text, body_text)` or `None` if the input doesn't
 /// start with a `---` delimiter.
-fn split_front_matter<'a>(content: &'a str) -> Option<(&'a str, &'a str)> {
+fn split_front_matter(content: &str) -> Option<(&str, &str)> {
     let parts: Vec<&str> = content.splitn(3, "---\n").collect();
 
     // Must start with "---\n" -> first part is empty string
@@ -324,8 +322,7 @@ mod tests {
 
     #[test]
     fn split_empty_body() {
-        let (yaml, body) =
-            split_front_matter("---\ndesc: hi\n---\n").unwrap();
+        let (yaml, body) = split_front_matter("---\ndesc: hi\n---\n").unwrap();
         assert_eq!(yaml, "desc: hi");
         assert_eq!(body, "");
     }
@@ -342,13 +339,13 @@ mod tests {
 
     #[test]
     fn split_no_yaml() {
-        let parts: Vec<&str> = "---\n---\nbody text".splitn(3, "---\n").collect();
+        let parts: Vec<&str> =
+            "---\n---\nbody text".splitn(3, "---\n").collect();
         assert_eq!(parts.len(), 3);
         assert_eq!(parts[0], "");
         assert_eq!(parts[1], "");
         assert_eq!(parts[2], "body text");
-        let (yaml, body) =
-            split_front_matter("---\n---\nbody text").unwrap();
+        let (yaml, body) = split_front_matter("---\n---\nbody text").unwrap();
         assert_eq!(yaml, "");
         assert_eq!(body, "body text");
     }
@@ -362,7 +359,8 @@ mod tests {
         let (mgr, _dir) = setup_manager();
         let name = safe("test-memory");
 
-        mgr.write_memory(&name, "A test memory", "## Content\n\nHello!").unwrap();
+        mgr.write_memory(&name, "A test memory", "## Content\n\nHello!")
+            .unwrap();
 
         let mem = mgr.read_memory(&name).unwrap();
         assert_eq!(mem.name, name);
@@ -424,11 +422,11 @@ mod tests {
         mem_dir.create_dir_all().unwrap();
 
         write_raw(
-            &mem_dir.child(".hidden.md").path(),
+            mem_dir.child(".hidden.md").path(),
             "---\ndescription: hidden\n---\nbody",
         );
         write_raw(
-            &mem_dir.child("visible.md").path(),
+            mem_dir.child("visible.md").path(),
             "---\ndescription: visible\n---\nbody",
         );
 
@@ -444,8 +442,14 @@ mod tests {
         mem_dir.create_dir_all().unwrap();
 
         // Name with invalid characters (SafeName rejects these)
-        write_raw(&mem_dir.child("bad name!.md").path(), "---\ndescription: x\n---\nbody");
-        write_raw(&mem_dir.child("valid.md").path(), "---\ndescription: ok\n---\nbody");
+        write_raw(
+            mem_dir.child("bad name!.md").path(),
+            "---\ndescription: x\n---\nbody",
+        );
+        write_raw(
+            mem_dir.child("valid.md").path(),
+            "---\ndescription: ok\n---\nbody",
+        );
 
         let mems = mgr.list_memories();
         assert_eq!(mems.len(), 1);
@@ -458,8 +462,11 @@ mod tests {
         let mem_dir = dir.child("my-project").child("memories");
         mem_dir.create_dir_all().unwrap();
 
-        write_raw(&mem_dir.child("readme.txt").path(), "not a memory");
-        write_raw(&mem_dir.child("real.md").path(), "---\ndescription: real\n---\nbody");
+        write_raw(mem_dir.child("readme.txt").path(), "not a memory");
+        write_raw(
+            mem_dir.child("real.md").path(),
+            "---\ndescription: real\n---\nbody",
+        );
 
         let mems = mgr.list_memories();
         assert_eq!(mems.len(), 1);
@@ -472,8 +479,14 @@ mod tests {
         let mem_dir = dir.child("my-project").child("memories");
         mem_dir.create_dir_all().unwrap();
 
-        write_raw(&mem_dir.child("nofm.md").path(), "just plain text without front-matter");
-        write_raw(&mem_dir.child("withfm.md").path(), "---\ndescription: good\n---\nbody");
+        write_raw(
+            mem_dir.child("nofm.md").path(),
+            "just plain text without front-matter",
+        );
+        write_raw(
+            mem_dir.child("withfm.md").path(),
+            "---\ndescription: good\n---\nbody",
+        );
 
         let mems = mgr.list_memories();
         assert_eq!(mems.len(), 1);
@@ -487,11 +500,11 @@ mod tests {
         mem_dir.create_dir_all().unwrap();
 
         write_raw(
-            &mem_dir.child("empty-desc.md").path(),
+            mem_dir.child("empty-desc.md").path(),
             "---\ndescription: ''\n---\nbody",
         );
         write_raw(
-            &mem_dir.child("good.md").path(),
+            mem_dir.child("good.md").path(),
             "---\ndescription: nice\n---\nbody",
         );
 
@@ -507,11 +520,11 @@ mod tests {
         mem_dir.create_dir_all().unwrap();
 
         write_raw(
-            &mem_dir.child("badyaml.md").path(),
+            mem_dir.child("badyaml.md").path(),
             "---\n[[[[bad yaml\n---\nbody",
         );
         write_raw(
-            &mem_dir.child("good.md").path(),
+            mem_dir.child("good.md").path(),
             "---\ndescription: fine\n---\nbody",
         );
 
@@ -528,7 +541,7 @@ mod tests {
         mem_dir.create_dir_all().unwrap();
 
         write_raw(
-            &mem_dir.child("claude-style.md").path(),
+            mem_dir.child("claude-style.md").path(),
             "---\nname: some-name\ndescription: from claude\n---\nbody text",
         );
 
@@ -548,7 +561,10 @@ mod tests {
 
         mgr.write_memory(&name, "My desc", "**bold**").unwrap();
 
-        let path = dir.child("my-project").child("memories").child("format-check.md");
+        let path = dir
+            .child("my-project")
+            .child("memories")
+            .child("format-check.md");
         let content = std::fs::read_to_string(path.path()).unwrap();
 
         // Should start with front-matter
@@ -564,11 +580,13 @@ mod tests {
         let (mgr, _dir) = setup_manager();
         let name = safe("updatable");
 
-        mgr.write_memory(&name, "v1 description", "v1 body").unwrap();
+        mgr.write_memory(&name, "v1 description", "v1 body")
+            .unwrap();
         let v1 = mgr.read_memory(&name).unwrap();
         assert_eq!(v1.description, "v1 description");
 
-        mgr.write_memory(&name, "v2 description", "v2 body").unwrap();
+        mgr.write_memory(&name, "v2 description", "v2 body")
+            .unwrap();
         let v2 = mgr.read_memory(&name).unwrap();
         assert_eq!(v2.description, "v2 description");
         assert_eq!(v2.body, "v2 body");
