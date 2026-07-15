@@ -52,23 +52,30 @@ pub async fn run_users(opts: UsersOpts) -> Result<()> {
 
 #[instrument(level = "debug", name = "users add", skip_all, fields(username))]
 async fn run_add(manager: &UserManager, opts: AddOpts) -> Result<()> {
-    debug!(username = %opts.username, "creating user");
+    let name = SafeName::new(&opts.username)?;
+    debug!(username = %name, "creating user");
 
     let password = read_password("Password: ")?;
 
-    manager.add_user(&opts.username, &password)?;
-    println!("Created user '{}'", opts.username);
+    manager.add_user(&name, &password)?;
+    println!("Created user '{name}'");
     Ok(())
 }
 
-#[instrument(level = "debug", name = "users passwd", skip_all, fields(username))]
+#[instrument(
+    level = "debug",
+    name = "users passwd",
+    skip_all,
+    fields(username)
+)]
 async fn run_passwd(manager: &UserManager, opts: PasswdOpts) -> Result<()> {
-    debug!(username = %opts.username, "changing password");
+    let name = SafeName::new(&opts.username)?;
+    debug!(username = %name, "changing password");
 
     let new_password = read_password("New password: ")?;
 
-    manager.change_password(&opts.username, &new_password)?;
-    println!("Changed password for user '{}'", opts.username);
+    manager.change_password(&name, &new_password)?;
+    println!("Changed password for user '{name}'");
     Ok(())
 }
 
@@ -116,8 +123,11 @@ fn resolve_state_dir(cli_path: Option<String>) -> Result<PathBuf> {
     }
 
     // XDG data directory via dirs crate
-    let base = dirs::data_dir()
-        .ok_or_else(|| miette::miette!("could not determine data directory; pass --state-dir explicitly"))?;
+    let base = dirs::data_dir().ok_or_else(|| {
+        miette::miette!(
+            "could not determine data directory; pass --state-dir explicitly"
+        )
+    })?;
 
     Ok(base.join("tinysandbox-projects-mcp"))
 }

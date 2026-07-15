@@ -29,7 +29,12 @@ pub async fn run_config(opts: ConfigOpts) -> Result<()> {
     }
 }
 
-#[instrument(level = "debug", name = "config init", skip_all, fields(state_dir))]
+#[instrument(
+    level = "debug",
+    name = "config init",
+    skip_all,
+    fields(state_dir)
+)]
 async fn run_init(opts: InitOpts) -> Result<()> {
     debug!(state_dir = ?opts.state_dir, "initializing config");
     // TODO: implement config initialization

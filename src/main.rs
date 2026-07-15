@@ -2,6 +2,7 @@ use clap::{Parser, Subcommand};
 
 mod cmd;
 mod prelude;
+mod safe_names;
 mod users;
 
 use prelude::*;
@@ -32,7 +33,9 @@ async fn main() -> Result<()> {
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| {
-                    tracing_subscriber::EnvFilter::new("tinysandbox_projects_mcp=info")
+                    tracing_subscriber::EnvFilter::new(
+                        "tinysandbox_projects_mcp=info,warn",
+                    )
                 }),
         )
         .init();
