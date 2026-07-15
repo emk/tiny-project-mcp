@@ -2,6 +2,7 @@ use clap::{Parser, Subcommand};
 
 mod cmd;
 mod prelude;
+mod users;
 
 use prelude::*;
 

@@ -1,10 +1,17 @@
+use std::path::PathBuf;
+
 use clap::{Args, Subcommand};
 
 use crate::prelude::*;
+use crate::users::UserManager;
 
 /// Manage users
 #[derive(Args)]
 pub struct UsersOpts {
+    /// State directory path
+    #[arg(long, default_value = None)]
+    state_dir: Option<String>,
+
     #[command(subcommand)]
     command: UsersCommand,
 }
@@ -33,30 +40,84 @@ struct PasswdOpts {
 
 #[instrument(level = "debug", name = "users", skip_all)]
 pub async fn run_users(opts: UsersOpts) -> Result<()> {
+    let state_dir = resolve_state_dir(opts.state_dir)?;
+    let manager = UserManager::new(&state_dir);
+
     match opts.command {
-        UsersCommand::Add(opts) => run_add(opts).await,
-        UsersCommand::Passwd(opts) => run_passwd(opts).await,
-        UsersCommand::List => run_list().await,
+        UsersCommand::Add(opts) => run_add(&manager, opts).await,
+        UsersCommand::Passwd(opts) => run_passwd(&manager, opts).await,
+        UsersCommand::List => run_list(&manager).await,
     }
 }
 
 #[instrument(level = "debug", name = "users add", skip_all, fields(username))]
-async fn run_add(opts: AddOpts) -> Result<()> {
+async fn run_add(manager: &UserManager, opts: AddOpts) -> Result<()> {
     debug!(username = %opts.username, "creating user");
-    // TODO: implement user creation with password prompt and argon2 hashing
-    todo!("users add not yet implemented")
+
+    let password = read_password("Password: ")?;
+
+    manager.add_user(&opts.username, &password)?;
+    println!("Created user '{}'", opts.username);
+    Ok(())
 }
 
 #[instrument(level = "debug", name = "users passwd", skip_all, fields(username))]
-async fn run_passwd(opts: PasswdOpts) -> Result<()> {
+async fn run_passwd(manager: &UserManager, opts: PasswdOpts) -> Result<()> {
     debug!(username = %opts.username, "changing password");
-    // TODO: implement password change with argon2 verification and re-hashing
-    todo!("users passwd not yet implemented")
+
+    let new_password = read_password("New password: ")?;
+
+    manager.change_password(&opts.username, &new_password)?;
+    println!("Changed password for user '{}'", opts.username);
+    Ok(())
 }
 
 #[instrument(level = "debug", name = "users list", skip_all)]
-async fn run_list() -> Result<()> {
+async fn run_list(manager: &UserManager) -> Result<()> {
     debug!("listing users");
-    // TODO: implement user listing by scanning state directory
-    todo!("users list not yet implemented")
+
+    let users = manager.list_users()?;
+
+    if users.is_empty() {
+        println!("No users configured");
+    } else {
+        for user in &users {
+            println!("{user}");
+        }
+    }
+
+    Ok(())
+}
+
+/// Prompt for a password (with given prompt text), trimming whitespace and
+/// rejecting empty input.
+fn read_password(prompt: &str) -> Result<String> {
+    let password = rpassword::prompt_password(prompt)
+        .map_err(|e| miette::miette!("failed to read password: {e}"))?;
+    let trimmed = password.trim().to_string();
+
+    if trimmed.is_empty() {
+        miette::bail!("password must not be empty");
+    }
+
+    Ok(trimmed)
+}
+
+/// Resolve the state directory from a CLI argument, falling back to environment
+/// variable and XDG default.
+fn resolve_state_dir(cli_path: Option<String>) -> Result<PathBuf> {
+    if let Some(path) = cli_path {
+        return Ok(PathBuf::from(path));
+    }
+
+    // Try TINYSANDBOX_PROJECTS_STATE_DIR env var
+    if let Ok(path) = std::env::var("TINYSANDBOX_PROJECTS_STATE_DIR") {
+        return Ok(PathBuf::from(path));
+    }
+
+    // XDG data directory via dirs crate
+    let base = dirs::data_dir()
+        .ok_or_else(|| miette::miette!("could not determine data directory; pass --state-dir explicitly"))?;
+
+    Ok(base.join("tinysandbox-projects-mcp"))
 }
