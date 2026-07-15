@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand};
 
 mod cmd;
+mod memories;
 mod prelude;
 mod projects;
 mod safe_names;

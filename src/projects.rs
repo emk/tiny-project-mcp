@@ -1,10 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 
+use crate::memories::{MemoryInfo, MemoryManager};
 use crate::prelude::*;
 
-/// The response from `create_or_load_project`, without memories (those
-/// require additional infrastructure).
+/// The response from `create_or_load_project`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectInfo {
     /// Opaque session token for subsequent MCP tool calls.
@@ -15,6 +15,8 @@ pub struct ProjectInfo {
     pub prompt: Option<String>,
     /// Paths under `/files/`, e.g. `["/files/todo.md", "/files/README.md"]`.
     pub files: Vec<String>,
+    /// Memories stored under `/memories/`.
+    pub memories: Vec<MemoryInfo>,
 }
 
 /// Manages projects for a specific user on disk.
@@ -74,6 +76,11 @@ impl ProjectManager {
     /// Path to a specific project directory.
     pub fn project_dir(&self, project: &SafeName) -> PathBuf {
         self.projects_dir().join(project.as_ref())
+    }
+
+    /// Create a [`MemoryManager`] for the given project.
+    pub fn memory_manager(&self, project: &SafeName) -> MemoryManager {
+        MemoryManager::new(&self.project_dir(project))
     }
 
     /// Create a new project directory.
@@ -190,11 +197,15 @@ impl ProjectManager {
         // List files under /files/.
         let files = list_files_dir(&project_dir.join("files"));
 
+        // List memories.
+        let memories = self.memory_manager(project).list_memories();
+
         Ok(ProjectInfo {
             session_token: SessionToken::from(project),
             project: project.clone(),
             prompt,
             files,
+            memories,
         })
     }
 }

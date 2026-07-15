@@ -8,7 +8,9 @@
 - [ ] Implementation and testing plan. Start with the file-backed VFS (with user and project support) and build up from there, keeping tests fast for as long as we can.
   - [x] User manager
   - [x] Project manager
-  - [ ] Session "token" encoding/decoding
-  - [ ] Simple memory APIs for projects, mirroring the MCP
+  - [x] Session "token" encoding/decoding
+  - [x] Simple memory APIs for projects, mirroring the MCP
+  - [ ] Configure clippy, install lefthook, etc
+  - [ ] Implement our file-backed VFS and see if we can run the tinysandbox VFS test suite
   - [ ] Creating a tinysandbox for a project
   - [ ] Actually build the MCP
