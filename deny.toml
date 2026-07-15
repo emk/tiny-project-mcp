@@ -19,18 +19,13 @@ ignore = []
 # Allow common OSI-approved permissive (non-copyleft) licenses.
 allow = [
     "MIT",
-    "MIT-0",
     "Apache-2.0",
-    "BSD-2-Clause",
+    "Apache-2.0 WITH LLVM-exception",
     "BSD-3-Clause",
     "ISC",
+    "MPL-2.0",
     "Zlib",
     "Unicode-3.0",
-    # Mozilla's CA root bundle ships under this Linux Foundation
-    # permissive data license; pulled in via `webpki-roots` (which
-    # arrives transitively through hudsucker's `rustls-client` and
-    # `tokio-tungstenite` dependencies).
-    "CDLA-Permissive-2.0",
 ]
 
 [bans]
@@ -44,4 +39,10 @@ skip = [
     # `miette` pulls in both 0.1.x (directly) and 0.2.x (via `textwrap`).
     # Nothing we can do about it at our level.
     { name = "unicode-width" },
+    # tinysandbox seems to hit these multiple times via different dependency
+    # chains.
+    { name = "foldhash" },
+    { name = "gimli" },
+    { name = "hashbrown" },
+    { name = "object" },
 ]
