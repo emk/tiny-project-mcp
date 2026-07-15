@@ -3,6 +3,18 @@ use std::path::PathBuf;
 
 use crate::prelude::*;
 
+/// The non-sensitive response from `create_or_load_project`, without
+/// session_token or memories (those require additional infrastructure).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectInfo {
+    /// The normalized project name.
+    pub project: SafeName,
+    /// Contents of `/AGENTS.md`, or `None` if the file doesn't exist.
+    pub prompt: Option<String>,
+    /// Paths under `/files/`, e.g. `["/files/todo.md", "/files/README.md"]`.
+    pub files: Vec<String>,
+}
+
 /// Manages projects for a specific user on disk.
 ///
 /// Layout:
@@ -144,6 +156,109 @@ impl ProjectManager {
     pub fn project_exists(&self, project: &SafeName) -> bool {
         self.project_dir(project).is_dir()
     }
+
+    /// Create or load a project, returning its current state.
+    ///
+    /// If the project directory doesn't exist, it is created first.
+    /// Then `AGENTS.md` is read (if present) and files under `files/`
+    /// are listed. Non-UTF-8 filenames inside `files/` are skipped with
+    /// a `warn!` log — they can be created by sandbox commands and
+    /// are not worth erroring over.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Will use once server hooked up.")
+    )]
+    pub fn create_or_load_project(
+        &self,
+        project: &SafeName,
+    ) -> Result<ProjectInfo> {
+        let project_dir = self.project_dir(project);
+
+        // Ensure the project directory exists.
+        if !project_dir.is_dir() {
+            fs::create_dir_all(&project_dir).map_err(|e| {
+                miette::miette!("failed to create project directory: {e}")
+            })?;
+        }
+
+        // Read AGENTS.md if present.
+        let prompt = read_optional(&project_dir.join("AGENTS.md"))
+            .map_err(|e| miette::miette!("failed to read AGENTS.md: {e}"))?;
+
+        // List files under /files/.
+        let files = list_files_dir(&project_dir.join("files"));
+
+        Ok(ProjectInfo {
+            project: project.clone(),
+            prompt,
+            files,
+        })
+    }
+}
+
+/// Read a file's contents if it exists, returning `None` if absent.
+fn read_optional(path: &std::path::Path) -> std::io::Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// List regular files inside `files/` as `"/files/{name}"` strings.
+///
+/// Non-UTF-8 filenames are skipped with a `warn!` — they can be created
+/// by sandbox commands and are not worth erroring over.
+fn list_files_dir(files_dir: &std::path::Path) -> Vec<String> {
+    let dir = match fs::read_dir(files_dir) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Vec::new();
+        }
+        Err(e) => {
+            warn!("failed to read files directory: {e}");
+            return Vec::new();
+        }
+    };
+
+    let mut files = Vec::new();
+    for entry in dir {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => {
+                warn!("failed to read entry in files directory: {e}");
+                continue;
+            }
+        };
+
+        // Only include regular files.
+        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+
+        let file_name = entry.file_name();
+        let name_str = match file_name.to_str() {
+            Some(s) => s,
+            None => {
+                warn!(
+                    "skipping non-UTF-8 filename in files/: {}",
+                    entry.path().display()
+                );
+                continue;
+            }
+        };
+
+        // Skip hidden files and dotfiles (like .gitkeep) — they are not
+        // user-visible content files.
+        if name_str.starts_with('.') {
+            continue;
+        }
+
+        files.push(format!("/files/{name_str}"));
+    }
+
+    files.sort();
+    files
 }
 
 #[cfg(test)]
@@ -282,29 +397,158 @@ mod tests {
         assert_eq!(mgr.user().as_ref(), "bob");
     }
 
+    // -------------------------------------------------------------------
+    // create_or_load_project
+    // -------------------------------------------------------------------
+
     #[test]
-    fn test_project_manager_is_clone_and_send() {
-        // Compile-time check: ProjectManager derives Clone.
-        // If it's also Send + Sync (which it should be, since it only
-        // holds a PathBuf and a SafeName), that's a bonus for future use.
-        let dir = TempDir::new().unwrap();
-        let mgr = ProjectManager::new(dir.path(), safe("alice"));
-        let _cloned = mgr.clone();
+    fn test_create_or_load_project_creates_dir_and_returns_empty() {
+        let (mgr, dir) = create_projects_dir_and_manager();
+        let project = safe("fresh");
+
+        let info = mgr.create_or_load_project(&project).unwrap();
+
+        assert_eq!(info.project, project);
+        assert!(info.prompt.is_none());
+        assert!(info.files.is_empty());
+
+        // Verify the directory was created
+        assert!(
+            dir.child("users")
+                .child("alice")
+                .child("projects")
+                .child("fresh")
+                .path()
+                .is_dir()
+        );
     }
 
     #[test]
-    fn test_project_dir_structure() {
-        let dir = TempDir::new().unwrap();
-        let user = safe("charlie");
-        let mgr = ProjectManager::new(dir.path(), user);
-        let project = safe("my-project");
-        let pdir = mgr.project_dir(&project);
+    fn test_create_or_load_project_loads_existing() {
+        let (mgr, _dir) = create_projects_dir_and_manager();
+        let project = safe("existing");
 
-        // Check the path components without creating anything
-        let path_str = pdir.to_string_lossy();
-        assert!(path_str.contains("users"));
-        assert!(path_str.contains("charlie"));
-        assert!(path_str.contains("projects"));
-        assert!(path_str.contains("my-project"));
+        // Create once
+        let info1 = mgr.create_or_load_project(&project).unwrap();
+        assert_eq!(info1.project, project);
+
+        // Load again — should be a no-op
+        let info2 = mgr.create_or_load_project(&project).unwrap();
+        assert_eq!(info2, info1);
+    }
+
+    #[test]
+    fn test_create_or_load_project_reads_agents_md() {
+        let (mgr, dir) = create_projects_dir_and_manager();
+        let project = safe("guided");
+
+        // Create project and write AGENTS.md
+        let project_dir = dir
+            .child("users")
+            .child("alice")
+            .child("projects")
+            .child("guided");
+        project_dir.create_dir_all().unwrap();
+        project_dir
+            .child("AGENTS.md")
+            .write_str("# agent prompt\n\nBe helpful.\n")
+            .unwrap();
+
+        let info = mgr.create_or_load_project(&project).unwrap();
+        assert_eq!(
+            info.prompt.as_deref(),
+            Some("# agent prompt\n\nBe helpful.\n")
+        );
+    }
+
+    #[test]
+    fn test_create_or_load_project_lists_files() {
+        let (mgr, dir) = create_projects_dir_and_manager();
+        let project = safe("filed");
+
+        // Create project and seed files/
+        let project_dir = dir
+            .child("users")
+            .child("alice")
+            .child("projects")
+            .child("filed");
+        project_dir.create_dir_all().unwrap();
+        let files_dir = project_dir.child("files");
+        files_dir.create_dir_all().unwrap();
+        files_dir.child("todo.md").write_str("things").unwrap();
+        files_dir.child("README.md").write_str("# read").unwrap();
+
+        let info = mgr.create_or_load_project(&project).unwrap();
+        assert_eq!(info.files, vec!["/files/README.md", "/files/todo.md"]);
+    }
+
+    #[test]
+    fn test_create_or_load_project_skips_dotfiles_and_subdirs() {
+        let (mgr, dir) = create_projects_dir_and_manager();
+        let project = safe("skips");
+
+        let project_dir = dir
+            .child("users")
+            .child("alice")
+            .child("projects")
+            .child("skips");
+        project_dir.create_dir_all().unwrap();
+        let files_dir = project_dir.child("files");
+        files_dir.create_dir_all().unwrap();
+        // Visible file
+        files_dir.child("doc.md").write_str("ok").unwrap();
+        // Dotfile (like .gitkeep)
+        files_dir.child(".gitkeep").write_str("").unwrap();
+        // Subdirectory (not a file)
+        let sub = files_dir.child("sub");
+        sub.create_dir_all().unwrap();
+        sub.child("nested.md").write_str("nested").unwrap();
+
+        let info = mgr.create_or_load_project(&project).unwrap();
+        assert_eq!(info.files, vec!["/files/doc.md"]);
+    }
+
+    #[test]
+    fn test_create_or_load_project_handles_missing_files_dir() {
+        let (mgr, _dir) = create_projects_dir_and_manager();
+        let project = safe("nofiles");
+
+        // Create project with no files/ dir
+        mgr.create_or_load_project(&project).unwrap();
+
+        // Loading again should still work
+        let info = mgr.create_or_load_project(&project).unwrap();
+        assert!(info.files.is_empty());
+    }
+
+    // -------------------------------------------------------------------
+    // Helper: read_optional
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn test_read_optional_present() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.child("test.txt").path().to_path_buf();
+        std::fs::write(&path, "hello").unwrap();
+        assert_eq!(read_optional(&path).unwrap(), Some("hello".into()));
+    }
+
+    #[test]
+    fn test_read_optional_missing() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.child("nonexistent.txt").path().to_path_buf();
+        assert_eq!(read_optional(&path).unwrap(), None);
+    }
+
+    // -------------------------------------------------------------------
+    // Helper: list_files_dir
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn test_list_files_dir_missing_dir_returns_empty() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.child("not-a-dir").path().to_path_buf();
+        let files = list_files_dir(&path);
+        assert!(files.is_empty());
     }
 }

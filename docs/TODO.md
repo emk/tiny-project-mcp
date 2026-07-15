@@ -6,3 +6,9 @@
 - [x] Auth/user account design
   - Short form: Configured on server and during MCP configuration. Passwords stored salted. Not exposed to tool API. (Covered in plans/server-architecture.md §1-3)
 - [ ] Implementation and testing plan. Start with the file-backed VFS (with user and project support) and build up from there, keeping tests fast for as long as we can.
+  - [x] User manager
+  - [x] Project manager
+  - [ ] Session "token" encoding/decoding
+  - [ ] Simple memory APIs for projects, mirroring the MCP
+  - [ ] Creating a tinysandbox for a project
+  - [ ] Actually build the MCP
