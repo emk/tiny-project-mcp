@@ -1772,6 +1772,7 @@ dependencies = [
  "argon2",
  "assert_cmd",
  "assert_fs",
+ "base64",
  "clap",
  "dirs",
  "miette",

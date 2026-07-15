@@ -21,7 +21,7 @@ This project will add a basic "project" support to a web-based LLM chat system l
 
 - Standard `cargo` commands: `check`, `test`, etc. are available.
 - Use `cargo add` to add dependencies.
-- Run `just check` before **every commit!** Your code cannot be merged until this passes.
+- Run `just check-sandbox` before **every commit!** Your code cannot be merged until this passes.
 
 ## Coding Philosophy
 

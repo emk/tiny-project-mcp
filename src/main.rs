@@ -4,6 +4,7 @@ mod cmd;
 mod prelude;
 mod projects;
 mod safe_names;
+mod session_tokens;
 mod users;
 
 use prelude::*;

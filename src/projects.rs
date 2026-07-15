@@ -3,10 +3,12 @@ use std::path::PathBuf;
 
 use crate::prelude::*;
 
-/// The non-sensitive response from `create_or_load_project`, without
-/// session_token or memories (those require additional infrastructure).
+/// The response from `create_or_load_project`, without memories (those
+/// require additional infrastructure).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectInfo {
+    /// Opaque session token for subsequent MCP tool calls.
+    pub session_token: SessionToken,
     /// The normalized project name.
     pub project: SafeName,
     /// Contents of `/AGENTS.md`, or `None` if the file doesn't exist.
@@ -189,6 +191,7 @@ impl ProjectManager {
         let files = list_files_dir(&project_dir.join("files"));
 
         Ok(ProjectInfo {
+            session_token: SessionToken::from(project),
             project: project.clone(),
             prompt,
             files,
