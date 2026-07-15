@@ -14,7 +14,7 @@ check:
 check-sandbox:
     cargo fmt -- --check # +nightly is even better, but not always available.
     cargo clippy --all-targets --all-features -- -D warnings
-    cargo deny check
+    cargo deny check --disable-fetch
     cargo test --all-features --bin tinysandbox-projects-mcp
 
 # Print the current version.
