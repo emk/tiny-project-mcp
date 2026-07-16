@@ -1,0 +1,515 @@
+vfs-notes.txt
+==============
+Design notes on the tinysandbox VFS abstraction and our
+directory-backed implementation.
+
+Contents
+--------
+1.  The Vfs trait — methods we must implement
+2.  Important constraints discovered during analysis
+    2a. POSIX semantics the conformance suite pins
+    2b. Quota edge cases (deferred to a future version)
+    2c. Cross-cutting concerns
+3.  v1 plan — directory-backed VFS, no quota
+    3a. Module structure
+    3b. Key implementation decisions
+4.  Potential future extensions
+    4a. Full quota enforcement
+    4b. In-memory cache with disk sync
+    4c. Snapshots / branching
+
+============================================================================
+1.  The Vfs trait — methods we must implement
+============================================================================
+
+The trait is defined in tinysandbox 0.4.3 at
+src/vfs/mod.rs.  It contains 11 mandatory synchronous methods:
+
+    fn stat(&self, path: &str) -> VfsResult<Metadata>
+        Returns file metadata (length + FileType).
+
+    fn readdir(&self, path: &str) -> VfsResult<Vec<DirEntry>>
+        Lists immediate children of a directory.  Returns name + metadata
+        for each entry.
+
+    fn mkdir(&self, path: &str) -> VfsResult<()>
+        Creates an empty directory.
+
+    fn rename(&self, from: &str, to: &str) -> VfsResult<()>
+        Renames (or moves) a file or directory.
+
+    fn unlink(&self, path: &str) -> VfsResult<()>
+        Removes a file (not a directory) by path.
+
+    fn rmdir(&self, path: &str) -> VfsResult<()>
+        Removes an empty directory.
+
+    fn open(&self, path: &str, mode: OpenMode) -> VfsResult<FileHandle>
+        Opens a file and returns a handle.  Must reject directory opens
+        with EISDIR.
+
+    fn read_at(&self, handle: FileHandle, offset: u64,
+               buf: &mut [u8]) -> VfsResult<usize>
+        Reads from an open handle at a specific offset.  No implicit seek.
+
+    fn write_at(&self, handle: FileHandle, offset: u64,
+                data: &[u8]) -> VfsResult<usize>
+        Writes to an open handle at a specific offset.  No implicit seek.
+        Gaps past end-of-file are filled with zeroes.
+
+    fn truncate(&self, handle: FileHandle, len: u64) -> VfsResult<()>
+        Extends or shrinks the file open through a writable handle.
+
+    fn close(&self, handle: FileHandle) -> VfsResult<()>
+        Releases a handle.  After close, the handle is dead and further
+        operations must fail with EBADF.
+
+Plus two optional methods:
+
+    fn is_fast(&self) -> bool { false }
+        Returns true when operations are cheap enough to run inline on
+        the calling thread rather than dispatching to a worker.
+
+    fn stats(&self) -> Option<VfsResult<VfsStats>> { None }
+        Returns current quota usage when the implementation supports it.
+
+Key types referenced by the trait:
+
+    Metadata {
+        file_type: FileType,       // File | Directory
+        len: u64,                  // file size (0 for directories)
+    }
+    DirEntry {
+        name: String,              // entry name without parent path
+        metadata: Metadata,
+    }
+    OpenMode {
+        read: bool,
+        write: bool,
+        create: bool,
+        create_new: bool,
+        truncate: bool,
+        append: bool,
+    }
+    FileHandle(u64)                // opaque, minted by implementation
+    FileType { File, Directory }
+    Errno           // EBADF, EBUSY, EACCES, EEXIST, EINVAL,
+                    // EISDIR, ENOENT, ENOSPC, ENOTDIR, ENOTEMPTY
+    VfsQuota {
+        max_bytes: u64,
+        max_files: u64,
+        max_file_size: u64,
+    }
+    VfsStats {
+        used_bytes: u64,
+        file_count: u64,
+    }
+
+The VfsSnapshot trait (snapshot / restore / branch) is NOT required for
+a disk-backed implementation and is out of scope for v1.
+
+============================================================================
+2.  Important constraints discovered during analysis
+============================================================================
+
+2a.  POSIX semantics the conformance suite pins
+
+The tinysandbox conformance test suite (src/vfs/conformance.rs) validates
+15 areas.  The majority align naturally with a real filesystem, but a few
+require special attention.
+
+Tests that pass for free (or nearly free) on a real filesystem:
+
+  open_modes_and_errors
+      Requires: ENOENT for missing file, EINVAL for invalid mode,
+      EEXIST for create_new on existing file, EBADF for read-vs-write
+      mismatches, EISDIR for opening a directory, ENOTDIR for
+      /file/child, ENOENT for /missing/file.
+      → Real filesystem returns these errno values naturally when we
+        map OpenMode correctly to std::fs::OpenOptions.
+
+  append_mode_appends
+      Requires: write_at(offset=0) on an append-mode handle writes
+      to the current end of file, not offset 0.
+      → std::fs::OpenOptions::append(true) with pwrite will auto-append.
+        BUT on Linux, pwrite always writes at the given offset even on
+        append-mode files.  We must handle append ourselves: ignore the
+        offset and seek to end before writing.  Or use write() instead
+        of pwrite() when append is set.  (Note: write() on an O_APPEND
+        fd always appends; pwrite ignores O_APPEND.)
+
+  offsets_and_overwrite_semantics
+      Requires: sparse write fills gaps with zeroes, partial overwrites
+      at offset, reads past EOF return 0.
+      → Linux filesystem gives this naturally with pwrite/pread.
+
+  cross_handle_visibility
+      Requires: writes through handle A are visible through handle B
+      to the same file; truncate through A is visible through B.
+      → Real filesystem: both handles refer to the same inode, so
+        writes and truncates are instantly visible.
+
+  rename_semantics
+      Requires: rename replaces target atomically, EISDIR/ENOTDIR/
+      ENOTEMPTY/EINVAL errors for invalid cross-type renames and
+      prefix moves.
+      → Linux rename(2) gives exactly these semantics.
+
+  removal_semantics
+      Requires: unlink of non-empty dir = ENOTEMPTY, unlink of dir =
+      EISDIR, rmdir of file = ENOTDIR, rmdir of "/" = EBUSY.
+      → Linux gives these naturally.
+
+  path_normalization_and_containment
+      Requires: "//./.." and "/../../" collapse correctly; relative
+      paths rejected.
+      → Must be handled in our wrapper code (vendored from tinysandbox's
+        src/vfs/path.rs).  Tinysandbox's normalize_path is pub(crate)
+        so we need our own copy.
+
+  closed_handle_errors
+      Requires: read_at / write_at / truncate / close on a closed
+      handle all return EBADF.
+      → Must be handled in our handle-table layer (track open handles,
+        reject ops on closed ones).
+
+  truncate_grows_and_shrinks
+      Requires: truncate past end fills with zeroes, truncate shorter
+      discards data.
+      → std::fs::File::set_len does this.
+
+  readdir_semantics
+      Requires: returns child names with metadata; ENOENT for missing
+      dir; ENOTDIR for file path.
+      → std::fs::read_dir gives this.
+
+  mkdir_errors
+      Requires: EEXIST for existing dir, ENOENT for missing parent,
+      ENOTDIR for parent-is-file.
+      → std::fs::create_dir gives these.
+
+  open_handle_identity_semantics
+      Requires:
+        • unlink of an open file: stat returns ENOENT, but the old
+          handle still reads the original data.
+        • rename-over of an open file: the visible path reflects the
+          new content, but the old handle still reads the original data.
+      → REAL FILESYSTEM GIVES THIS FOR FREE.  unlink(2) on an open
+        file removes the directory entry but the inode survives until
+        the last fd is closed.  rename(2) over an open file atomically
+        replaces the target; the old fd still points to the old inode.
+
+Tests that require quota enforcement (failing without it):
+
+  quota_accounting_and_reuse
+      Requires: write_at beyond quota returns ENOSPC and leaves file
+      unchanged; unlink frees bytes (even when a handle is still open);
+      truncate frees bytes; rename-over frees target bytes.
+      → Cannot be implemented with real filesystem operations alone.
+        Linux has no API to say "unlinked-but-open fd's 4 bytes count
+        against your 4-byte quota."  Would require in-memory byte
+        tracking.
+
+  offset_and_length_boundaries (partial)
+      Requires: truncate(handle, u64::MAX) → ENOSPC, write 8 bytes
+      then write_at(offset=8) → ENOSPC.
+      → First check (u64::MAX truncate) is about overflow/max_file_size.
+        Second check (write past end when at max_bytes) requires quota.
+        The overflow check is feasible without quota.
+
+  directories_count_against_file_quota
+      Requires: mkdir beyond max_files returns ENOSPC, rmdir frees a
+      slot.
+      → Requires file-count tracking.
+
+  open_handle_identity_semantics (partial)
+      The quota-aware portion (line ~360) creates a 4-byte max_bytes
+      VFS, unlinks a file that holds all 4 bytes, then tries to write
+      1 byte to a new file while the old handle is still open.
+      Requires: ENOSPC until the old handle is closed.
+      → Requires tracking bytes of unlinked-but-open files.
+
+2b.  Quota edge cases (deferred to a future version)
+
+These are the behaviours the conformance suite expects around quota.
+Any future quota implementation must handle:
+
+  • Byte quota (max_bytes):
+      - Counts bytes of ALL visible files plus bytes of files that have
+        been unlinked but still have open handles.
+      - unlink of a file with open handles: data bytes remain charged
+        until the LAST handle is closed.
+      - write_at that would exceed max_bytes: fail with ENOSPC (and
+        leave file unchanged).
+      - truncate: releasing bytes from the end adjusts used_bytes.
+      - rename-over-existing: the replaced target's bytes are freed
+        immediately (no open handles to worry about because the rename
+        replaced a visible path, not a handle).
+
+  • File count quota (max_files):
+      - Counts all non-root directory entries (files + directories).
+      - unlink decrements count; rmdir decrements count.
+      - unlink of a file with open handles: the file count decrements
+        immediately (the entry is gone from the directory tree), but
+        the bytes remain charged.  This matches Unix semantics where
+        the directory entry is removed even if the inode persists.
+
+  • Max file size (max_file_size):
+      - Individual files cannot grow beyond this limit.
+      - Truncate to a size > max_file_size: fail with ENOSPC.
+      - write_at that would cause file to exceed max_file_size: fail
+        with ENOSPC.
+
+  • Interaction with path operations:
+      - mkdir / open(create_new) must check file count quota before
+        creating.
+      - rename-over-existing must free the target's bytes and file
+        count slot.
+
+  • stats() return value:
+      - Must return Some(VfsResult<VfsStats>) for the snapshot
+        conformance suite (assert_stats calls vfs.stats().expect(...)).
+      - For non-snapshot conformance, stats() can return None and the
+        suite skips the check.  BUT the quota-specific tests create
+        their own VFS instances and don't call stats() directly.
+      - The snapshot conformance suite DOES call stats() and expects
+        it to return real values.
+
+2c.  Cross-cutting concerns
+
+  Path normalization
+      - Tinysandbox's normalize_path (path.rs, ~25 lines) handles:
+          • Rejects empty, non-absolute, and null-byte paths → EINVAL.
+          • Splits "/" into components, dropping "" and "."
+          • Pops parent components for ".." (contained at root).
+          • Returns a Vec<String> of normalized components.
+      - It is pub(crate), so we must vendor a copy.
+      - All VFS path parameters MUST be normalized before use, or we
+        risk inconsistent directory tree access.
+
+  Handle table
+      - We mint FileHandle(u64) values and track open handles in a
+        mutex-protected map: HashMap<FileHandle, HandleInfo>.
+      - HandleInfo includes the real file path and OpenMode flags
+        (readable, writable, append).
+      - After close, we remove the entry and reject future ops on that
+        handle with EBADF.
+
+  Send + Sync
+      - All VFS state lives behind a Mutex (or RwLock for read-heavy
+        workloads).  The VFS struct itself is Send + Sync.
+      - std::fs::File is Send + Sync, so storing real File objects
+        in the handle map is fine.
+
+  is_fast()
+      - Should return true for a local-directory-backed VFS.
+      - This tells tinysandbox's dispatcher not to route VFS calls
+        through a worker thread, keeping latency low.
+
+============================================================================
+3.  v1 plan — directory-backed VFS, no quota
+============================================================================
+
+3a.  Module structure
+
+  src/vfs.rs
+      Single file containing the full implementation plus unit tests in a
+      cfg(test) module.
+
+      Public items:
+          DirectoryVfs          — our Vfs implementation struct
+          DirectoryVfs::new()   — constructor
+
+      The module re-exports nothing from tinysandbox::vfs; consumers
+      (SandboxBuilder, conformance tests) interact through the Vfs trait.
+
+3b.  Key implementation decisions
+
+  [Source of truth]
+      Disk is the source of truth.  All data lives in real files on the
+      host filesystem under a root directory.
+
+  [Path normalization]
+      We vendor a copy of tinysandbox's normalize_path (MIT/Apache-2.0)
+      and apply it to every path parameter coming into the trait methods.
+      This ensures cross-root path containment (../../x → /x) and
+      rejects relative paths.
+
+  [Handle management]
+      internal struct Handles {
+          next_id: u64,
+          open: HashMap<FileHandle, OpenFile>,
+      }
+
+      struct OpenFile {
+          file: fs::File,
+          path: PathBuf,        // for disk sync ops (truncate after
+                                // stat, determining file for rename)
+          mode: OpenMode,
+      }
+
+      On open():
+          1. Normalize path.
+          2. Build std::fs::OpenOptions from OpenMode flags.
+             • read_only   → OpenOptions::new().read(true)
+             • write_only  → OpenOptions::new().write(true)
+                               .create(mode.create).create_new(...)
+                               .truncate(mode.truncate).append(...)
+             • read_write  → OpenOptions::new().read(true).write(true)
+             • Append: if mode.append, use .append(true) — but note
+               that pwrite() ignores O_APPEND on Linux.  We need to
+               handle append-mode writes by seeking to end before
+               writing, OR use the write() syscall instead of pwrite()
+               when append is set.
+          3. Open the file at root.join(normalized_path).
+          4. If mode.truncate, file.set_len(0).
+          5. Mint a FileHandle, store (file, path, mode) in map.
+
+      On close():
+          Remove from map.  File drops and fd is closed.
+
+      On read_at / write_at / truncate:
+          Look up handle in map.  If missing, return EBADF.
+          For write_at with append mode: seek to end before writing
+          (because pwrite ignores O_APPEND).
+          Otherwise: use pread / pwrite via FileExt.
+
+  [stat and readdir]
+      stat(path)      → std::fs::metadata(root.join(normalized_path))
+      readdir(path)   → std::fs::read_dir(root.join(normalized_path))
+
+      Convert std::io::Error to VfsError with appropriate Errno.
+      (io_error_to_errno is a helper mapping function.)
+
+  [mkdir, rename, unlink, rmdir]
+      mkdir(path)     → std::fs::create_dir(root.join(path))
+      rename(f,t)     → std::fs::rename(root.join(from), root.join(to))
+      unlink(path)    → std::fs::remove_file(root.join(path))
+      rmdir(path)     → std::fs::remove_dir(root.join(path))
+
+      Handle EBUSY for rmdir("/") ourselves before calling the OS.
+
+  [Quota (none in v1)]
+      • VfsQuota parameters accepted in constructor but NOT enforced.
+      • stats() returns None.
+      • The quota-specific conformance tests will fail if run, so we
+        either vendor-and-trim the test suite or write our own tests.
+
+  [is_fast()]
+      Returns true — disk operations are synchronous and fast enough
+      to run on the calling thread.
+
+  [Testing]
+      Option A — Vendor the conformance suite:
+          Copy tests/vfs_conformance.rs and src/vfs/conformance.rs
+          logic, removing the three quota-specific test functions.
+          This gives us ~12 passing tests validating all the POSIX
+          semantics against real filesystem operations.
+
+      Option B — Write targeted tests:
+          Cover the key behaviours:
+          • Open modes and error codes (EISDIR, ENOTDIR, EEXIST,
+            ENOENT, EBADF for mode mismatches)
+          • Read-write-read cycle through handles
+          • Cross-handle visibility
+          • Append mode
+          • Unlink-while-open (data readable via old handle,
+            stat returns ENOENT)
+          • Rename-over-open-file (visible path changes, old
+            handle sees original data)
+          • Rename semantics (cross-type errors, dir-replaces-dir)
+          • Path normalization
+          • Closed handle errors
+          • Truncate grow/shrink
+
+  [Mapping std::io::Error to Errno]
+      We need a helper like:
+
+          fn io_error_to_errno(e: &io::Error) -> Errno {
+              use io::ErrorKind::*;
+              match e.kind() {
+                  NotFound      => Errno::ENOENT,
+                  PermissionDenied => Errno::EACCES,
+                  AlreadyExists => Errno::EEXIST,
+                  FileTooLarge  => Errno::ENOSPC,
+                  // ... etc.
+                  _ => Errno::EINVAL,
+              }
+          }
+
+      Not all std ErrorKind variants map cleanly (e.g., Unix-specific
+      errno codes).  For v1 we can match the common cases and fall
+      back to EINVAL.
+
+============================================================================
+4.  Potential future extensions
+============================================================================
+
+4a.  Full quota enforcement
+
+      Implement in-memory byte and file-count tracking alongside the
+      disk-backed operations.
+
+      Approach:
+          Add a Mutex<QuotaState> to DirectoryVfs:
+              struct QuotaState {
+                  used_bytes: u64,
+                  file_count: u64,
+                  unlinked_bytes: HashMap<u64, u64>,  // inode → bytes
+                  next_inode: u64,
+              }
+
+          At construction, walk the directory tree to compute initial
+          used_bytes and file_count.
+
+          On each mutation:
+              • open(create_new): increment file_count.
+              • write_at: compute delta = new_len - old_len; reject
+                if used_bytes + delta > max_bytes || new_len >
+                max_file_size.
+              • truncate: delta = new_len - old_len; reject if grows
+                beyond quota.
+              • unlink: if no open handles, decrement file_count and
+                used_bytes immediately.  If open handles exist,
+                transfer bytes to unlinked_bytes map and decrement
+                file_count (the entry is gone).
+              • close: if the file was unlinked, free its bytes from
+                unlinked_bytes.  Decrement used_bytes.
+              • rmdir: decrement file_count.
+              • mkdir: increment file_count (reject if at max_files).
+              • rename-over-existing: free target's bytes immediately
+                (no open handles because we're replacing a path, not
+                a handle).
+
+4b.  In-memory cache with disk sync
+
+      Alternative to pure disk-backed: keep file data in memory
+      (like InMemoryVfs) and write through to disk on every mutation.
+      At construction, load existing files from disk into memory.
+
+      Advantages:
+          • Quota enforcement becomes identical to InMemoryVfs
+            (trivial, proven).
+          • All conformance tests pass without additional work.
+          • Read operations are pure memory (faster).
+      Disadvantages:
+          • Memory usage scales with total project files.
+          • Two sources of truth (memory + disk) must stay in sync.
+          • Crash between memory-update and disk-write loses data.
+
+4c.  Snapshots / branching
+
+      tinysandbox's VfsSnapshot trait (snapshot / restore / branch) is
+      used for rollback and forking VFS state.  The InMemoryVfs
+      implementation uses copy-on-write via Arc<Vec<u8>>.
+
+      For a disk-backed VFS, snapshots would need to capture the
+      directory tree at a point in time.  Options:
+          • Copy files to a snapshot directory (expensive for large
+            files, but simple).
+          • Snapshot only the in-memory metadata and make disk files
+            read-only until the snapshot is released.
+          • Use a filesystem-level snapshot (btrfs, ZFS) if available.
+
+      Likely unnecessary for the initial MCP use case; sessions are
+      short-lived and rollback can be manual.

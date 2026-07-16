@@ -10,7 +10,7 @@
   - [x] Project manager
   - [x] Session "token" encoding/decoding
   - [x] Simple memory APIs for projects, mirroring the MCP
-  - [ ] Configure clippy, install lefthook, etc
+  - [x] Configure clippy, install lefthook, etc
   - [ ] Implement our file-backed VFS and see if we can run the tinysandbox VFS test suite
   - [ ] Creating a tinysandbox for a project
   - [ ] Actually build the MCP
