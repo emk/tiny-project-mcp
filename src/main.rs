@@ -12,6 +12,7 @@ mod projects;
 mod safe_names;
 mod session_tokens;
 mod users;
+mod vfs;
 
 use prelude::*;
 

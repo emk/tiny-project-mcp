@@ -11,6 +11,17 @@
   - [x] Session "token" encoding/decoding
   - [x] Simple memory APIs for projects, mirroring the MCP
   - [x] Configure clippy, install lefthook, etc
-  - [ ] Implement our file-backed VFS and see if we can run the tinysandbox VFS test suite
-  - [ ] Creating a tinysandbox for a project
+  - [x] Implement our file-backed VFS and see if we can run the tinysandbox VFS test suite
+    - [x] Review conformance test vendoring
+    - [x] Review VFS implementation
+    - [x] Review normalized_paths for security
+    - [x] Fix issues from review
+    - [x] Fix `expect` for error handling--how is this even allowed by clippy?
+    - [x] Why are we using numeric errno codes? Trace tinysandbox, see what it uses inside. `libc`?
+    - [x] Add `instrument` and `trace!` to VFS implementation
+    - [x] Refactor tests to be standalone tests
+    - [x] Fix `real` path pattern
+  - [ ] Creating a tinysandbox for a project with VFS hooked up
+    - [ ] Add a test that creates and runs a "shell script" using common commands, `jq` and `js`
+  - [ ] Implement pi-agent-like built-in commands as per the plan
   - [ ] Actually build the MCP
