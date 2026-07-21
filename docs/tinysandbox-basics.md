@@ -90,6 +90,29 @@ Key types:
 - `SandboxBuilder` — `vfs()`, `vfs_arc()`, `command()`, `limits()`,
   `cwd()`, `env()`, `persist_session()`, `build()`
 
+## Available commands
+
+### Shell builtins (handled by the shell, not separate binaries)
+
+- `cd [dir]` — change directory (not available when session persistence is off)
+- `export [name=value]` — set environment variable
+- `unset name` — unset environment variable
+
+### GNU-faithful coreutils
+
+`cat`, `cp`, `echo`, `false`, `grep`, `head`, `ls`, `mkdir`, `mv`, `pwd`,
+`rm`, `sed`, `sort`, `stat`, `tail`, `touch`, `true`, `uniq`, `wc`, `which`
+
+### Data processing
+
+- `jq` — JSON query tool (GNU-faithful subset)
+
+### JavaScript (when `js` feature is enabled)
+
+- `js` — run JavaScript (QuickJS via WASM). Exposes `fs`, `require`,
+  `console`, `process`, `Buffer`, and an embedder-provided `fetch`.
+  No timers, event loop, `child_process`, or `node_modules` resolution.
+
 ## Snapshots (for rollback / branching)
 
 The `InMemoryVfs` supports copy-on-write snapshots:

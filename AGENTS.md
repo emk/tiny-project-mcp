@@ -13,6 +13,12 @@ This project will add a basic "project" support to a web-based LLM chat system l
     - `cmd/`: Command-line interface using `clap`.
       - `{subcommand}.rs`: Subcommand implementation. Exports `run_{subcommand}` and `{Subcommand}Opts`.
     - `prelude.rs`: Key imports used everywhere.
+    - `safe_names.rs`: Used to represent user, project and memory names. This is a "poka-yoke" device used to force name validation before passing to internal APIs.
+    - `users.rs`: User account management.
+    - `projects.rs`: Project management for users.
+    - `memories.rs`: Super-simple memory system using files inside the sandbox VFS.
+    - `vfs.rs`: `tinysandbox`-compatible VFS backed by the filesystem.
+    - `sandboxes.rs`: Wrapper around `tinysandbox`.
 - `tests/`: Integration tests for the CLI interface.
     - `cli.rs`: Main integration test binary for testing the CLI.
     - `fixtures/`: Files and directories needed to test.
