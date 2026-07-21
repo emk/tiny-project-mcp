@@ -22,9 +22,9 @@
     - [x] Refactor tests to be standalone tests
     - [x] Fix `real` path pattern
   - [x] Creating a tinysandbox for a project with VFS hooked up
-  - [ ] Add a test that creates and runs a "shell script" using common commands, `jq` and `js`
+  - [x] Add a test that creates and runs a "shell script" using common commands, `jq` and `js`
   - [ ] Implement pi-agent-like built-in commands as per the plan
-    - The memory commands are already done
-    - `bash` commands will be included in sandbox API
-    - [ ] File-related commands go on `project` 
+    - [x] The memory commands are already done
+    - [x] `bash` commands will be included in sandbox API
+    - [ ] File-related commands go on `FileManager` and mimic pi-agent's public interface for compatibility with agents that have been trained against `pi-agent` 
   - [ ] Actually build the MCP
