@@ -1,6 +1,20 @@
 # File Manager — Read, Write, Edit
 
-> **Status:** Draft
+> **Status:** Draft — updated 2026-07-20 after review. Clarifications:
+> - Phase order: truncate.rs first, then file_manager.rs, then wire-up.
+> - `NormalizedPath` is a poka-yoke: callers must normalize before calling.
+> - Return types are raw data structs; Display/formatting deferred.
+> - Tests follow `MemoryManager` pattern; edit failure cases added.
+
+## Implementation order (phased)
+
+We work in phases, committing after each one, to stay within 128k context:
+
+1. **Phase 1 — `truncate.rs`:** Head truncation utility with tests. No `FileManager` yet.
+2. **Phase 2 — `file_manager.rs`:** `read`, `write`, `edit` with tests (including edit failure cases).
+3. **Phase 3 — Wire up:** Expose via `ProjectManager::file_manager()`, format messages (deferred to later).
+
+Phase 3 is deferred — see §Return types below.
 
 This document records the design for `FileManager`, a struct that provides
 `read`, `write`, and `edit` operations on files inside a project's sandbox
@@ -48,9 +62,16 @@ impl FileManager {
 }
 ```
 
-**Path normalisation:** All public methods accept a `NormalizedPath`
-(from `crate::vfs::normalized_paths`), joined to `root` via
-`normalized.real_path(&self.root)`.
+**Path normalisation — caller must provide `NormalizedPath`:**
+
+All public methods accept a `NormalizedPath` (from `crate::vfs::normalized_paths`),
+joined to `root` via `normalized.real_path(&self.root)`.
+
+This is a deliberate **poka-yoke** device: callers must normalize before calling.
+`NormalizedPath::new(raw)` returns `VfsResult`, so callers handle the error
+explicitly at the boundary. `FileManager` never touches a raw string path.
+(The same pattern as `SafeName` in `MemoryManager` — the caller validates
+before our code sees the value.)
 
 ### Public API
 
@@ -84,13 +105,17 @@ impl FileManager {
 }
 ```
 
-### Return types
+### Return types are raw data — formatting deferred
 
-FileManager methods return raw information needed to format output
+FileManager methods return **raw information** needed to format output
 text, **not** pre-formatted strings. A higher layer (the MCP tool
 handler) reads these structs and builds the final message the LLM
 sees. This keeps FileManager testable and the message formatting
 logic in one place.
+
+**Phase 3 deferred:** `Display` impls or formatting functions on the
+return types (to produce the agent-facing messages in §Expected output
+messages) will be added when the MCP server is wired up, not now.
 
 ```rust
 pub struct ReadResult {
@@ -238,9 +263,22 @@ and set `first_line_exceeds_limit = true`.
 
 ### Implementation location
 
-The truncation logic belongs in its own file, e.g. `src/truncate.rs`,
-so it can be shared between `read` and `bash` (which uses tail
+The truncation logic lives in `src/truncate.rs`, its own module, so it
+can be shared between `read` and `bash` (which may later use tail
 truncation).
+
+### Tests required
+
+Cover head truncation thoroughly:
+- Short content passes through unchanged.
+- Truncation by line limit (2000 lines).
+- Truncation by byte limit (50 KB).
+- Whichever limit is hit first wins.
+- First line alone exceeds 50 KB → empty output, `first_line_exceeds_limit`.
+- No partial lines: exactly hits the byte limit boundary.
+- User-specified `limit` < available lines.
+- `offset` shifts the start point; truncation applies after offset.
+- Combined `offset` + `limit`.
 
 ---
 
@@ -297,7 +335,7 @@ overlaps are already rejected, this is clean.
 
 Return number of patches applied. Future: also return a diff/patch
 string for the MCP result (e.g. the `diff` and `patch` fields from
-pi-agent's `EditToolDetails`).
+pi-agent's `EditToolDetails`). Not yet.
 
 ---
 
@@ -308,9 +346,52 @@ pi-agent's `EditToolDetails`).
 3. Return `WriteResult { bytes_written, path }`.
    The tool handler formats: `Successfully wrote {n} bytes to {path}`
 
+## 5. Tests (file_manager.rs)
+
+Follow the `MemoryManager` pattern:
+- `setup_manager()` helper returning `(FileManager, TempDir)`.
+- `normalized(path: &str)` helper for constructing `NormalizedPath` in tests.
+
+### read tests
+
+- Normal file read returns full content with `Complete` status.
+- Offset shifts start; limit caps lines.
+- Empty file returns empty content with `Complete`.
+- Nonexistent file → error.
+- File with first line exceeding 50 KB.
+- Truncation by line/byte limits.
+- Binary file (non-UTF-8) → appropriate error.
+
+### write tests
+
+- Write creates file with correct content.
+- Write creates parent directories automatically.
+- Write overwrites existing file.
+- Write returns correct `bytes_written`.
+
+### edit tests — success cases
+
+- Single edit replaces text.
+- Multiple disjoint edits applied in one call.
+- Edits with CRLF in file content (LF-normalisation).
+
+### edit tests — failure cases (critical for a good model experience)
+
+Each of these must produce the exact error message from §Validation:
+
+- **Empty oldText** (single): error message includes "oldText must not be empty".
+- **Empty oldText** (multiple): error message includes "edits[{i}].oldText must not be empty".
+- **Text not found** (single): error message includes "Could not find the exact text".
+- **Text not found** (multiple): error message includes "Could not find edits[{i}]".
+- **Non-unique text** (single): error message includes "Found {n} occurrences".
+- **Non-unique text** (multiple): error message includes "occurrences of edits[{i}]".
+- **Overlapping edits**: error message includes "overlap in {path}".
+- **No changes** (single): error message includes "produced identical content".
+- **No changes** (multiple): error message includes "produced identical content".
+
 ---
 
-## 5. Skipped for v1 (documented for later)
+## 6. Skipped for v1 (documented for later)
 
 These are explicitly out of scope for the initial implementation. They
 should be added in later iterations.
@@ -367,7 +448,7 @@ etc.
 
 ---
 
-## 6. Attribution
+## 7. Attribution
 
 The design of `read`, `write`, and `edit` tools — including truncation
 limits, error message format, and edit validation — is directly
@@ -389,7 +470,7 @@ declarations should include:
 
 ---
 
-## 7. Open questions
+## 8. Open questions
 
 - For `write`, should we accept binary content? (Not needed for v1, but
   pi-agent's `write` is string-only too.)

@@ -12,6 +12,7 @@ mod projects;
 mod safe_names;
 mod sandboxes;
 mod session_tokens;
+mod truncate;
 mod users;
 mod vfs;
 
