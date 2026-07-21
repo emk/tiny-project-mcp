@@ -16,8 +16,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use thiserror::Error;
+
 use crate::prelude::*;
-use crate::truncate;
+use crate::truncate::{self, truncate_read};
 use crate::vfs::NormalizedPath;
 
 // ---------------------------------------------------------------------------
@@ -31,12 +33,6 @@ pub enum ReadStatus {
     /// Everything fits — content contains all requested/available
     /// lines and none were truncated.
     Complete,
-    /// The first line (after offset) by itself exceeds the byte limit.
-    /// `content` is empty.
-    FirstLineExceedsLimit {
-        /// Byte count of the first line.
-        line_bytes: u64,
-    },
     /// A built-in truncation cap (2000 lines / 50 KB) was hit.
     Truncated {
         /// Which cap was hit.
@@ -66,6 +62,60 @@ pub struct ReadResult {
     pub output_lines: usize,
     /// Describes why `read` stopped reading.
     pub status: ReadStatus,
+}
+
+// ---------------------------------------------------------------------------
+// Error types
+// ---------------------------------------------------------------------------
+
+/// Errors that can occur during [`FileManager::read`].
+#[derive(Debug, Error)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum ReadError {
+    /// File not found, permission denied, or non-UTF-8 content.
+    /// `source.kind()` distinguishes the specific I/O failure.
+    #[error("could not read '{path}': {source}")]
+    Io {
+        path: NormalizedPath,
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// `offset == 0` (must be ≥ 1).
+    #[error("offset must be >= 1, got 0")]
+    OffsetZero,
+
+    /// `offset > total_lines`.
+    #[error("offset {offset} exceeds file length {total_lines}")]
+    OffsetOutOfRange { offset: usize, total_lines: usize },
+
+    /// First content line (after offset) alone exceeds the 50 KB byte cap.
+    /// `line` is the 1-indexed line number for rendering the bash hint.
+    ///
+    // TODO: tinysandbox supports adding custom builtins; if `sed -n` and
+    // `head -c` are ever added, we can switch back to the shorter
+    // `sed -n '{line}p' '{path}' | head -c 50000` form.
+    #[error(
+        r#"Line {line} is {line_bytes} bytes, exceeds 50KB limit. Use bash: js -e 'var f=require("fs");var lines=f.readFileSync("{path}","utf8").split("\n");console.log(lines[{line}-1].substring(0,50000));'"#
+    )]
+    FirstLineExceedsLimit {
+        path: NormalizedPath,
+        line: usize,
+        line_bytes: u64,
+    },
+}
+
+/// Errors that can occur during [`FileManager::write`].
+#[derive(Debug, Error)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum WriteError {
+    /// `create_dir_all` or `fs::write` failed.
+    #[error("could not write '{path}': {source}")]
+    Io {
+        path: NormalizedPath,
+        #[source]
+        source: std::io::Error,
+    },
 }
 
 /// Result of [`FileManager::write`].
@@ -111,6 +161,9 @@ impl FileManager {
     )]
     pub fn new(project_dir: &Path) -> Result<Self> {
         let root = fs::canonicalize(project_dir).map_err(|e| {
+            // We can use real paths in this error because this is called
+            // internally by the server, and talks about real paths, not sandbox
+            // paths.
             miette::miette!(
                 "failed to canonicalize project directory '{}': {e}",
                 project_dir.display()
@@ -141,35 +194,16 @@ impl FileManager {
         path: &NormalizedPath,
         offset: Option<usize>,
         limit: Option<usize>,
-    ) -> Result<ReadResult> {
+    ) -> Result<ReadResult, ReadError> {
         let real_path = path.real_path(&self.root);
-        let content = fs::read_to_string(&real_path)
-            .map_err(|e| miette::miette!("failed to read '{path}': {e}"))?;
 
-        use crate::truncate::StoppedBy;
-        let trunc = crate::truncate::truncate_read(&content, offset, limit)?;
+        let content =
+            fs::read_to_string(&real_path).map_err(|e| ReadError::Io {
+                path: path.clone(),
+                source: e,
+            })?;
 
-        let status = match trunc.stopped_by {
-            StoppedBy::Complete => ReadStatus::Complete,
-            StoppedBy::FirstLineExceedsLimit { line_bytes } => {
-                ReadStatus::FirstLineExceedsLimit { line_bytes }
-            }
-            StoppedBy::BuiltinCaps { which } => ReadStatus::Truncated {
-                truncated_by: which,
-            },
-            StoppedBy::UserLimit { remaining_lines } => {
-                ReadStatus::UserLimitReached { remaining_lines }
-            }
-        };
-
-        Ok(ReadResult {
-            content: trunc.content,
-            total_lines: trunc.total_lines,
-            total_bytes: trunc.total_bytes,
-            offset: trunc.offset,
-            output_lines: trunc.output_lines,
-            status,
-        })
+        truncate_read(&content, offset, limit, path)
     }
 
     /// Write content to a file.
@@ -186,23 +220,22 @@ impl FileManager {
         &self,
         path: &NormalizedPath,
         content: &str,
-    ) -> Result<WriteResult> {
+    ) -> Result<WriteResult, WriteError> {
         let real_path = path.real_path(&self.root);
 
         // Create parent directories if needed.
         if let Some(parent) = real_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| {
-                miette::miette!(
-                    "failed to create parent directories for '{}': {e}",
-                    real_path.display()
-                )
+            fs::create_dir_all(parent).map_err(|e| WriteError::Io {
+                path: path.clone(),
+                source: e,
             })?;
         }
 
         let bytes_written = content.len();
 
-        fs::write(&real_path, content).map_err(|e| {
-            miette::miette!("failed to write '{}': {e}", real_path.display())
+        fs::write(&real_path, content).map_err(|e| WriteError::Io {
+            path: path.clone(),
+            source: e,
         })?;
 
         Ok(WriteResult {
@@ -367,11 +400,17 @@ mod tests {
         let err = mgr
             .read(&normalized("/few.txt"), Some(10), None)
             .unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(
-            msg.contains("offset 10 exceeds file length 2"),
-            "unexpected error: {msg}"
-        );
+        // Check the typed error variant.
+        match &err {
+            ReadError::OffsetOutOfRange {
+                offset,
+                total_lines,
+            } => {
+                assert_eq!(*offset, 10);
+                assert_eq!(*total_lines, 2);
+            }
+            other => panic!("expected OffsetOutOfRange, got {other}"),
+        }
     }
 
     #[test]
@@ -395,8 +434,12 @@ mod tests {
     fn read_nonexistent_file_errors() {
         let (mgr, _dir) = setup_manager();
         let err = mgr.read(&normalized("/ghost.txt"), None, None).unwrap_err();
-        let msg = format!("{err}");
-        assert!(msg.contains("failed to read"), "{msg}");
+        match &err {
+            ReadError::Io { path, .. } => {
+                assert_eq!(path.to_string(), "/ghost.txt");
+            }
+            other => panic!("expected Io, got {other}"),
+        }
     }
 
     #[test]
@@ -452,18 +495,20 @@ mod tests {
         let big_line = line_of(truncate::DEFAULT_MAX_BYTES + 10); // > 50 KB
         write_raw(file_path.path(), &big_line);
 
-        let result = mgr.read(&normalized("/huge.txt"), None, None).unwrap();
+        let err = mgr.read(&normalized("/huge.txt"), None, None).unwrap_err();
 
-        assert!(result.content.is_empty());
-        assert_eq!(result.output_lines, 0);
-        assert_eq!(
-            result.status,
-            ReadStatus::FirstLineExceedsLimit {
-                line_bytes: (truncate::DEFAULT_MAX_BYTES + 10) as u64
+        match &err {
+            ReadError::FirstLineExceedsLimit {
+                line, line_bytes, ..
+            } => {
+                assert_eq!(*line, 1);
+                assert_eq!(
+                    *line_bytes,
+                    (truncate::DEFAULT_MAX_BYTES + 10) as u64
+                );
             }
-        );
-        // total_lines = 1 (split gives [big_line])
-        assert_eq!(result.total_lines, 1);
+            other => panic!("expected FirstLineExceedsLimit, got {other}"),
+        }
     }
 
     #[test]
@@ -477,18 +522,22 @@ mod tests {
         write_raw(file_path.path(), &content);
 
         // Offset=2 to read starting at the huge line.
-        let result =
-            mgr.read(&normalized("/huge2.txt"), Some(2), None).unwrap();
+        let err = mgr
+            .read(&normalized("/huge2.txt"), Some(2), None)
+            .unwrap_err();
 
-        assert!(result.content.is_empty());
-        assert_eq!(result.output_lines, 0);
-        assert_eq!(
-            result.status,
-            ReadStatus::FirstLineExceedsLimit {
-                line_bytes: (truncate::DEFAULT_MAX_BYTES + 10) as u64
+        match &err {
+            ReadError::FirstLineExceedsLimit {
+                line, line_bytes, ..
+            } => {
+                assert_eq!(*line, 2);
+                assert_eq!(
+                    *line_bytes,
+                    (truncate::DEFAULT_MAX_BYTES + 10) as u64
+                );
             }
-        );
-        assert_eq!(result.offset, 2);
+            other => panic!("expected FirstLineExceedsLimit, got {other}"),
+        }
     }
 
     #[test]
@@ -505,8 +554,12 @@ mod tests {
         let err = mgr
             .read(&normalized("/binary.bin"), None, None)
             .unwrap_err();
-        let msg = format!("{err}");
-        assert!(msg.contains("failed to read"), "{msg}");
+        match &err {
+            ReadError::Io { path, .. } => {
+                assert_eq!(path.to_string(), "/binary.bin");
+            }
+            other => panic!("expected Io, got {other}"),
+        }
     }
 
     // -------------------------------------------------------------------

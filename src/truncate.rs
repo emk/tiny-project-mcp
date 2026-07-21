@@ -1,14 +1,17 @@
 //! Truncation-aware file reading.
 //!
 //! Provides [`truncate_read`] for offset + user line limit + built-in cap
-//! file reading in a single pass. Returns a [`TruncatedRead`] with a [`StoppedBy`]
-//! that explains why processing stopped.
+//! file reading in a single pass. Returns a [`ReadResult`]
+//! ([`crate::file_manager::ReadResult`]) with a [`ReadStatus`]
+//! ([`crate::file_manager::ReadStatus`]) that explains why processing stopped.
 //!
 //! The design is inspired by [pi-agent](https://github.com/earendil-works/pi).
 
 use std::fmt;
 
+use crate::file_manager::{ReadError, ReadResult, ReadStatus};
 use crate::prelude::*;
+use crate::vfs::NormalizedPath;
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -45,48 +48,6 @@ impl fmt::Display for TruncatedBy {
 // truncate_read — offset + user limit + built-in caps
 // ---------------------------------------------------------------------------
 
-/// Describes why [`truncate_read`] stopped processing lines.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) enum StoppedBy {
-    /// All available lines fit within every limit.
-    Complete,
-    /// The first content line alone exceeds the byte cap.
-    FirstLineExceedsLimit {
-        /// Byte count of that first line.
-        line_bytes: u64,
-    },
-    /// A built-in cap (lines or bytes) was hit.
-    BuiltinCaps {
-        /// Which cap triggered the stop.
-        which: TruncatedBy,
-    },
-    /// The user-specified line limit stopped before the file ended.
-    UserLimit {
-        /// Lines remaining after the returned content.
-        remaining_lines: usize,
-    },
-}
-
-/// Result of [`truncate_read`], carrying everything needed to build
-/// a [`ReadResult`](crate::file_manager::ReadResult).
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) struct TruncatedRead {
-    /// Output text (possibly truncated, possibly empty).
-    pub content: String,
-    /// Number of lines in `content`.
-    pub output_lines: usize,
-    /// The 1-indexed offset that was applied.
-    pub offset: usize,
-    /// Total lines in the full input (before offset/truncation).
-    pub total_lines: usize,
-    /// Total bytes in the full input.
-    pub total_bytes: usize,
-    /// Why processing stopped.
-    pub stopped_by: StoppedBy,
-}
-
 /// Apply user offset, user line limit, and built-in caps in a single pass.
 ///
 /// Splits `input` once, walks the relevant slice (after offset, capped by
@@ -101,140 +62,137 @@ pub(crate) struct TruncatedRead {
 /// - `offset`: 1-indexed line number to start from. Defaults to 1 if `None`.
 /// - `user_limit`: Maximum number of lines to return. Defaults to the
 ///   remainder of the file after offset if `None`.
+/// - `path`: Sandbox-normalized path, used to build typed error returns.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn truncate_read(
     input: &str,
     offset: Option<usize>,
     user_limit: Option<usize>,
-) -> Result<TruncatedRead> {
+    path: &NormalizedPath,
+) -> Result<ReadResult, ReadError> {
     let all_lines: Vec<&str> = input.split('\n').collect();
     let total_lines = all_lines.len();
     let total_bytes = input.len();
-    let offset = offset.unwrap_or(1);
+    let resolved_offset = offset.unwrap_or(1);
 
     // Validate offset.
-    if offset == 0 {
-        miette::bail!("offset must be >= 1, got 0");
+    if resolved_offset == 0 {
+        return Err(ReadError::OffsetZero);
     }
-    if offset > total_lines {
-        miette::bail!("offset {offset} exceeds file length {total_lines}");
+    if resolved_offset > total_lines {
+        return Err(ReadError::OffsetOutOfRange {
+            offset: resolved_offset,
+            total_lines,
+        });
     }
 
-    let start = offset.saturating_sub(1); // 0-indexed
-    // start <= total_lines - 1 because offset <= total_lines after validation.
-    let available = total_lines.checked_sub(start).ok_or_else(|| {
-        miette::miette!(
-            "internal error: start {start} exceeds total_lines {total_lines}"
-        )
-    })?;
+    let start = resolved_offset.saturating_sub(1); // 0-indexed
+    // start <= total_lines - 1 because resolved_offset <= total_lines after
+    // validation above.
 
-    // Unified line budget: the smallest of user limit, tool cap, and available.
-    let user_limit = user_limit.unwrap_or(available);
-    let line_budget = user_limit.min(DEFAULT_MAX_LINES).min(available);
+    // All `.expect()` calls inside this block are safe because the values
+    // are bounded by small constants (line_count ≤ 2000, byte_count ≤ ~100 KB).
+    #[allow(clippy::expect_used)]
+    {
+        let available = total_lines
+            .checked_sub(start)
+            .expect("start <= total_lines after offset validation");
 
-    // Which constraint sets the line budget (for status determination).
-    let user_limit_is_binding =
-        user_limit < available && user_limit < DEFAULT_MAX_LINES;
-    let tool_cap_is_binding =
-        !user_limit_is_binding && DEFAULT_MAX_LINES < available;
+        // Unified line budget: the smallest of user limit, tool cap, and available.
+        let user_limit = user_limit.unwrap_or(available);
+        let line_budget = user_limit.min(DEFAULT_MAX_LINES).min(available);
 
-    let mut output = String::new();
-    let mut byte_count: usize = 0;
-    let mut line_count: usize = 0;
+        // Which constraint sets the line budget (for status determination).
+        let user_limit_is_binding =
+            user_limit < available && user_limit < DEFAULT_MAX_LINES;
+        let tool_cap_is_binding =
+            !user_limit_is_binding && DEFAULT_MAX_LINES < available;
+        let mut output = String::new();
+        let mut byte_count: usize = 0;
+        let mut line_count: usize = 0;
 
-    for line in all_lines.iter().skip(start) {
-        if line_count >= line_budget {
-            break;
-        }
+        for line in all_lines.iter().skip(start) {
+            if line_count >= line_budget {
+                break;
+            }
 
-        let line_bytes = line.len();
+            let line_bytes = line.len();
 
-        // First line alone exceeds the byte cap.
-        if line_count == 0 && line_bytes >= DEFAULT_MAX_BYTES {
-            return Ok(TruncatedRead {
-                content: String::new(),
-                output_lines: 0,
-                offset,
-                total_lines,
-                total_bytes,
-                stopped_by: StoppedBy::FirstLineExceedsLimit {
+            // First line alone exceeds the byte cap.
+            if line_count == 0 && line_bytes >= DEFAULT_MAX_BYTES {
+                return Err(ReadError::FirstLineExceedsLimit {
+                    path: path.clone(),
+                    line: resolved_offset,
                     line_bytes: line_bytes as u64,
-                },
-            });
+                });
+            }
+
+            // The '\n' before this line (none for the first output line).
+            let separator = if line_count == 0 { 0 } else { 1 };
+            // separator is 0 or 1, and line_bytes < DEFAULT_MAX_BYTES (otherwise
+            // we'd have returned FirstLineExceedsLimit above), so the sum is tiny.
+            let total_bytes_for_line = line_bytes
+                .checked_add(separator)
+                .expect("line_bytes + 1 can't overflow with sub-50KB lines");
+            // byte_count is at most DEFAULT_MAX_BYTES at this point (we stop
+            // before exceeding it in the check below), so the sum is at most
+            // ~100 KB — well within usize range.
+            let would_be = byte_count.checked_add(total_bytes_for_line).expect(
+                "byte_count + line_bytes can't overflow (at most ~100 KB)",
+            );
+
+            if would_be > DEFAULT_MAX_BYTES {
+                return Ok(ReadResult {
+                    content: output,
+                    output_lines: line_count,
+                    offset: resolved_offset,
+                    total_lines,
+                    total_bytes,
+                    status: ReadStatus::Truncated {
+                        truncated_by: TruncatedBy::Bytes,
+                    },
+                });
+            }
+
+            // Emit the line.
+            if line_count > 0 {
+                output.push('\n');
+            }
+            output.push_str(line);
+            byte_count = would_be;
+            // line_count is at most line_budget (<= total_lines), which is at
+            // most ~2000 — no overflow risk.
+            line_count = line_count.checked_add(1).expect(
+                "line_count bounded by line_budget (<=2000), can't overflow",
+            );
         }
 
-        // The '\n' before this line (none for the first output line).
-        let separator = if line_count == 0 { 0 } else { 1 };
-        let total_bytes_for_line =
-            line_bytes.checked_add(separator).ok_or_else(|| {
-                miette::miette!(
-                    "internal error: line_bytes + separator overflowed: {}",
-                    line_bytes
-                )
-            })?;
-        let would_be = byte_count
-            .checked_add(total_bytes_for_line)
-            .ok_or_else(|| {
-                miette::miette!(
-                    "internal error: byte_count + line_bytes overflowed"
-                )
-            })?;
+        // All lines fit within the byte cap. Determine why the loop stopped.
+        let status = if user_limit_is_binding {
+            // line_count <= available because line_budget <= available.
+            let remaining = available
+                .checked_sub(line_count)
+                .expect("line_count <= available by construction");
+            ReadStatus::UserLimitReached {
+                remaining_lines: remaining,
+            }
+        } else if tool_cap_is_binding {
+            ReadStatus::Truncated {
+                truncated_by: TruncatedBy::Lines,
+            }
+        } else {
+            ReadStatus::Complete
+        };
 
-        if would_be > DEFAULT_MAX_BYTES {
-            return Ok(TruncatedRead {
-                content: output,
-                output_lines: line_count,
-                offset,
-                total_lines,
-                total_bytes,
-                stopped_by: StoppedBy::BuiltinCaps {
-                    which: TruncatedBy::Bytes,
-                },
-            });
-        }
-
-        // Emit the line.
-        if line_count > 0 {
-            output.push('\n');
-        }
-        output.push_str(line);
-        byte_count = would_be;
-        // line_count is at most line_budget (<= total_lines).
-        line_count = line_count.checked_add(1).ok_or_else(|| {
-            miette::miette!(
-                "internal error: line_count overflowed at {}",
-                line_count
-            )
-        })?;
+        Ok(ReadResult {
+            content: output,
+            output_lines: line_count,
+            offset: resolved_offset,
+            total_lines,
+            total_bytes,
+            status,
+        })
     }
-
-    // All lines fit within the byte cap. Determine why the loop stopped.
-    let stopped_by = if user_limit_is_binding {
-        // line_count <= available because line_budget <= available.
-        let remaining = available.checked_sub(line_count).ok_or_else(|| {
-            miette::miette!(
-                "internal error: line_count {line_count} exceeds available {available}"
-            )
-        })?;
-        StoppedBy::UserLimit {
-            remaining_lines: remaining,
-        }
-    } else if tool_cap_is_binding {
-        StoppedBy::BuiltinCaps {
-            which: TruncatedBy::Lines,
-        }
-    } else {
-        StoppedBy::Complete
-    };
-
-    Ok(TruncatedRead {
-        content: output,
-        output_lines: line_count,
-        offset,
-        total_lines,
-        total_bytes,
-        stopped_by,
-    })
 }
 
 // ---------------------------------------------------------------------------
@@ -246,8 +204,13 @@ mod tests {
     use super::*;
 
     // -------------------------------------------------------------------
-    // Helper: generate a long line of given length
+    // Helpers
     // -------------------------------------------------------------------
+
+    /// Construct a NormalizedPath for test use.
+    fn tp(path_str: &str) -> NormalizedPath {
+        NormalizedPath::new(path_str).unwrap()
+    }
 
     /// Create a string with `length` ASCII bytes (all 'x').
     fn line_of(length: usize) -> String {
@@ -270,24 +233,25 @@ mod tests {
 
     #[test]
     fn read_no_offset_no_limit_returns_all() {
-        let result = truncate_read("hello\nworld", None, None).unwrap();
+        let result =
+            truncate_read("hello\nworld", None, None, &tp("/f.txt")).unwrap();
         assert_eq!(result.content, "hello\nworld");
         assert_eq!(result.output_lines, 2);
         assert_eq!(result.offset, 1);
         assert_eq!(result.total_lines, 2);
         assert_eq!(result.total_bytes, 11);
-        assert_eq!(result.stopped_by, StoppedBy::Complete);
+        assert_eq!(result.status, ReadStatus::Complete);
     }
 
     #[test]
     fn read_empty_input_returns_one_empty_line() {
-        let result = truncate_read("", None, None).unwrap();
+        let result = truncate_read("", None, None, &tp("/f.txt")).unwrap();
         assert_eq!(result.content, "");
         assert_eq!(result.output_lines, 1);
         assert_eq!(result.offset, 1);
         assert_eq!(result.total_lines, 1);
         assert_eq!(result.total_bytes, 0);
-        assert_eq!(result.stopped_by, StoppedBy::Complete);
+        assert_eq!(result.status, ReadStatus::Complete);
     }
 
     // -------------------------------------------------------------------
@@ -296,32 +260,39 @@ mod tests {
 
     #[test]
     fn read_offset_skips_lines() {
-        let result = truncate_read("a\nb\nc\nd", Some(3), None).unwrap();
+        let result =
+            truncate_read("a\nb\nc\nd", Some(3), None, &tp("/f.txt")).unwrap();
         assert_eq!(result.content, "c\nd");
         assert_eq!(result.output_lines, 2);
         assert_eq!(result.offset, 3);
         assert_eq!(result.total_lines, 4);
-        assert_eq!(result.stopped_by, StoppedBy::Complete);
+        assert_eq!(result.status, ReadStatus::Complete);
     }
 
     #[test]
     fn read_offset_beyond_file_errors() {
-        let err = truncate_read("a\nb", Some(10), None).unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(
-            msg.contains("offset 10 exceeds file length 2"),
-            "unexpected error: {msg}"
-        );
+        let err =
+            truncate_read("a\nb", Some(10), None, &tp("/f.txt")).unwrap_err();
+        match &err {
+            ReadError::OffsetOutOfRange {
+                offset,
+                total_lines,
+            } => {
+                assert_eq!(*offset, 10);
+                assert_eq!(*total_lines, 2);
+            }
+            other => panic!("expected OffsetOutOfRange, got {other}"),
+        }
     }
 
     #[test]
     fn read_offset_zero_errors() {
-        let err = truncate_read("a\nb", Some(0), None).unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(
-            msg.contains("offset must be >= 1, got 0"),
-            "unexpected error: {msg}"
-        );
+        let err =
+            truncate_read("a\nb", Some(0), None, &tp("/f.txt")).unwrap_err();
+        match &err {
+            ReadError::OffsetZero => {}
+            other => panic!("expected OffsetZero, got {other}"),
+        }
     }
 
     // -------------------------------------------------------------------
@@ -330,31 +301,35 @@ mod tests {
 
     #[test]
     fn read_limit_stops_early() {
-        let result = truncate_read("a\nb\nc\nd\ne", None, Some(3)).unwrap();
+        let result =
+            truncate_read("a\nb\nc\nd\ne", None, Some(3), &tp("/f.txt"))
+                .unwrap();
         assert_eq!(result.content, "a\nb\nc");
         assert_eq!(result.output_lines, 3);
         assert_eq!(result.offset, 1);
         assert_eq!(result.total_lines, 5);
         assert_eq!(
-            result.stopped_by,
-            StoppedBy::UserLimit { remaining_lines: 2 }
+            result.status,
+            ReadStatus::UserLimitReached { remaining_lines: 2 }
         );
     }
 
     #[test]
     fn read_limit_exactly_available() {
-        let result = truncate_read("a\nb\nc", None, Some(3)).unwrap();
+        let result =
+            truncate_read("a\nb\nc", None, Some(3), &tp("/f.txt")).unwrap();
         assert_eq!(result.content, "a\nb\nc");
         assert_eq!(result.output_lines, 3);
-        assert_eq!(result.stopped_by, StoppedBy::Complete);
+        assert_eq!(result.status, ReadStatus::Complete);
     }
 
     #[test]
     fn read_limit_larger_than_file_is_noop() {
-        let result = truncate_read("a\nb", None, Some(100)).unwrap();
+        let result =
+            truncate_read("a\nb", None, Some(100), &tp("/f.txt")).unwrap();
         assert_eq!(result.content, "a\nb");
         assert_eq!(result.output_lines, 2);
-        assert_eq!(result.stopped_by, StoppedBy::Complete);
+        assert_eq!(result.status, ReadStatus::Complete);
     }
 
     // -------------------------------------------------------------------
@@ -363,25 +338,29 @@ mod tests {
 
     #[test]
     fn read_offset_and_limit() {
-        let result = truncate_read("a\nb\nc\nd\ne", Some(2), Some(2)).unwrap();
+        let result =
+            truncate_read("a\nb\nc\nd\ne", Some(2), Some(2), &tp("/f.txt"))
+                .unwrap();
         assert_eq!(result.content, "b\nc");
         assert_eq!(result.output_lines, 2);
         assert_eq!(result.offset, 2);
         assert_eq!(result.total_lines, 5);
         assert_eq!(
-            result.stopped_by,
-            StoppedBy::UserLimit { remaining_lines: 2 }
+            result.status,
+            ReadStatus::UserLimitReached { remaining_lines: 2 }
         );
     }
 
     #[test]
     fn read_offset_and_limit_exactly_consumes_file() {
-        let result = truncate_read("a\nb\nc\nd", Some(3), Some(2)).unwrap();
+        let result =
+            truncate_read("a\nb\nc\nd", Some(3), Some(2), &tp("/f.txt"))
+                .unwrap();
         assert_eq!(result.content, "c\nd");
         assert_eq!(result.output_lines, 2);
         assert_eq!(result.offset, 3);
         assert_eq!(result.total_lines, 4);
-        assert_eq!(result.stopped_by, StoppedBy::Complete);
+        assert_eq!(result.status, ReadStatus::Complete);
     }
 
     // -------------------------------------------------------------------
@@ -392,13 +371,14 @@ mod tests {
     fn read_truncated_by_line_limit() {
         let n = DEFAULT_MAX_LINES + 50;
         let content = make_content(n, 10);
-        let result = truncate_read(&content, None, None).unwrap();
+        let result =
+            truncate_read(&content, None, None, &tp("/f.txt")).unwrap();
 
         assert_eq!(result.output_lines, DEFAULT_MAX_LINES);
         assert_eq!(
-            result.stopped_by,
-            StoppedBy::BuiltinCaps {
-                which: TruncatedBy::Lines
+            result.status,
+            ReadStatus::Truncated {
+                truncated_by: TruncatedBy::Lines
             }
         );
         assert_eq!(result.total_lines, n);
@@ -413,12 +393,13 @@ mod tests {
         let line_len = 500;
         let n = DEFAULT_MAX_BYTES / line_len + 2;
         let content = make_content(n, line_len);
-        let result = truncate_read(&content, None, None).unwrap();
+        let result =
+            truncate_read(&content, None, None, &tp("/f.txt")).unwrap();
 
         assert_eq!(
-            result.stopped_by,
-            StoppedBy::BuiltinCaps {
-                which: TruncatedBy::Bytes
+            result.status,
+            ReadStatus::Truncated {
+                truncated_by: TruncatedBy::Bytes
             }
         );
         assert!(result.content.len() <= DEFAULT_MAX_BYTES);
@@ -431,33 +412,35 @@ mod tests {
     #[test]
     fn read_first_line_exceeds_limit() {
         let big_line = line_of(DEFAULT_MAX_BYTES + 10);
-        let result = truncate_read(&big_line, None, None).unwrap();
+        let err =
+            truncate_read(&big_line, None, None, &tp("/f.txt")).unwrap_err();
 
-        assert!(result.content.is_empty());
-        assert_eq!(result.output_lines, 0);
-        assert_eq!(
-            result.stopped_by,
-            StoppedBy::FirstLineExceedsLimit {
-                line_bytes: (DEFAULT_MAX_BYTES + 10) as u64
+        match &err {
+            ReadError::FirstLineExceedsLimit {
+                line, line_bytes, ..
+            } => {
+                assert_eq!(*line, 1);
+                assert_eq!(*line_bytes, (DEFAULT_MAX_BYTES + 10) as u64);
             }
-        );
-        assert_eq!(result.total_lines, 1);
+            other => panic!("expected FirstLineExceedsLimit, got {other}"),
+        }
     }
 
     #[test]
     fn read_first_line_exceeds_limit_with_offset() {
         let content = format!("small\n{}", line_of(DEFAULT_MAX_BYTES + 10));
-        let result = truncate_read(&content, Some(2), None).unwrap();
+        let err =
+            truncate_read(&content, Some(2), None, &tp("/f.txt")).unwrap_err();
 
-        assert!(result.content.is_empty());
-        assert_eq!(result.output_lines, 0);
-        assert_eq!(
-            result.stopped_by,
-            StoppedBy::FirstLineExceedsLimit {
-                line_bytes: (DEFAULT_MAX_BYTES + 10) as u64
+        match &err {
+            ReadError::FirstLineExceedsLimit {
+                line, line_bytes, ..
+            } => {
+                assert_eq!(*line, 2);
+                assert_eq!(*line_bytes, (DEFAULT_MAX_BYTES + 10) as u64);
             }
-        );
-        assert_eq!(result.offset, 2);
+            other => panic!("expected FirstLineExceedsLimit, got {other}"),
+        }
     }
 
     // -------------------------------------------------------------------
@@ -469,13 +452,14 @@ mod tests {
         let first = make_content(1, DEFAULT_MAX_BYTES - 100);
         let second = line_of(200);
         let content = format!("{first}\n{second}");
-        let result = truncate_read(&content, None, None).unwrap();
+        let result =
+            truncate_read(&content, None, None, &tp("/f.txt")).unwrap();
 
         assert_eq!(result.output_lines, 1);
         assert_eq!(
-            result.stopped_by,
-            StoppedBy::BuiltinCaps {
-                which: TruncatedBy::Bytes
+            result.status,
+            ReadStatus::Truncated {
+                truncated_by: TruncatedBy::Bytes
             }
         );
         assert_eq!(result.content, first);

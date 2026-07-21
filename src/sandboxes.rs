@@ -260,6 +260,31 @@ mod tests {
             "sed s/world/universe/ transforms the greeting"
         );
 
+        // ----- extract single line -----
+        // Verify that the sandbox can extract a specific line from a file
+        // by line number, with and without a byte cap. This is needed
+        // for ReadError::FirstLineExceedsLimit.
+        assert!(
+            contents.contains("=== extract-single-line ==="),
+            "section header: extract-single-line"
+        );
+        let extract_text = section_content(
+            &contents,
+            "=== extract-single-line ===",
+            "=== which ===",
+        );
+        // Both the untruncated and truncated (substring) variants should
+        // produce "line two" — the test file is small enough that 500 bytes
+        // is not binding, so both lines should appear.
+        let line_two_count = extract_text
+            .lines()
+            .filter(|l| l.contains("line two"))
+            .count();
+        assert!(
+            line_two_count == 2,
+            "can extract a specific line (plain and truncated); got {line_two_count} occurrences"
+        );
+
         // ----- which -----
         assert!(contents.contains("=== which ==="), "section header: which");
         assert!(contents.contains("/bin/ls"), "which locates ls in /bin");

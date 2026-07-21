@@ -101,6 +101,19 @@ echo "=== sed ===" >> $OUTPUT
 echo "hello world" > /greeting.txt
 sed 's/world/universe/' /greeting.txt >> $OUTPUT
 
+# ==================== extract single line ====================
+# Verify that the sandbox can extract a specific line from a file
+# by line number. This is needed for ReadError::FirstLineExceedsLimit,
+# whose hint tells the user how to read a line that exceeds 50 KB.
+echo "=== extract-single-line ===" >> $OUTPUT
+echo "line one" > /sed_test.txt
+echo "line two" >> /sed_test.txt
+echo "line three" >> /sed_test.txt
+# Extract line 2 (1-indexed):
+js -e 'var f=require("fs");var lines=f.readFileSync("/sed_test.txt","utf8").split("\n");console.log(lines[1]);' >> $OUTPUT
+# Extract line 2, truncated to 500 bytes (simulates 50 KB cap):
+js -e 'var f=require("fs");var lines=f.readFileSync("/sed_test.txt","utf8").split("\n");console.log(lines[1].substring(0,500));' >> $OUTPUT
+
 # ==================== which ====================
 echo "=== which ===" >> $OUTPUT
 which ls >> $OUTPUT
