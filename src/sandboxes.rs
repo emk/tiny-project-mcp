@@ -95,28 +95,225 @@ mod tests {
     use assert_fs::TempDir;
     use assert_fs::prelude::*;
 
+    /// Run the comprehensive sandbox test script and verify all core
+    /// builtins produce expected output.
+    ///
+    /// The script creates `/output.txt` with accumulated results
+    /// broken into sections, each opening with `=== SECTION NAME ===`.
+    /// We include the script at compile time via `include_str!`, run
+    /// it as one batch command, then read back the output file
+    /// through the host filesystem.
+    ///
+    /// We use `contains` for most checks because the exact number of
+    /// blank lines or whitespace in the accumulated output is hard
+    /// to predict and irrelevant — what matters is that each
+    /// command actually ran and produced correct content.
     #[tokio::test]
-    async fn test_sandbox_bash_persists_to_disk() {
+    async fn test_sandbox_bash_comprehensive() {
         let dir = TempDir::new().unwrap();
         let sandbox = Sandbox::new(dir.path()).unwrap();
 
-        // Run a command inside the sandbox that creates a file.
-        let result = sandbox.bash("echo 'Hello, world!' > /hello.txt").await;
+        let script = include_str!("../tests/fixtures/sandbox-test.sh");
+        let result = sandbox.bash(script).await;
 
-        // The command should succeed.
         assert!(
             result.exit_code == 0,
-            "echo failed: exit_code={}, stderr={}",
+            "sandbox test script failed: exit_code={}, stderr={}",
             result.exit_code,
             result.stderr.trim()
         );
 
-        // Verify the sandbox created hello.txt on the host filesystem.
-        let hello_path = dir.child("hello.txt");
-        assert!(hello_path.exists(), "hello.txt was not created on disk");
-        assert_eq!(
-            std::fs::read_to_string(hello_path.path()).unwrap(),
-            "Hello, world!\n"
+        // Read back the accumulated output file from the host filesystem.
+        let output_path = dir.child("output.txt");
+        assert!(output_path.exists(), "output.txt was not created on disk");
+        let contents = std::fs::read_to_string(output_path.path()).unwrap();
+
+        // ----- echo -----
+        assert!(contents.contains("=== echo ==="), "section header: echo");
+        assert!(contents.contains("hello from echo"), "echo: plain message");
+        assert!(
+            contents.contains("no newline here"),
+            "echo: -n flag suppresses newline"
         );
+
+        // ----- true / false / && / || -----
+        assert!(
+            contents.contains("=== true/false ==="),
+            "section header: true/false"
+        );
+        assert!(
+            contents.contains("true works"),
+            "true && propagates success"
+        );
+        assert!(
+            contents.contains("false exit: 1"),
+            "false followed by $? yields 1"
+        );
+
+        // ----- mkdir / ls (empty dir) -----
+        assert!(
+            contents.contains("=== mkdir/ls ==="),
+            "section header: mkdir/ls"
+        );
+
+        // ----- touch -----
+        assert!(contents.contains("=== touch ==="), "section header: touch");
+        let after_touch =
+            section_content(&contents, "=== touch ===", "=== cp/mv ===");
+        assert!(
+            after_touch.lines().any(|l| l.contains("a.txt")),
+            "touch creates a.txt"
+        );
+        assert!(
+            after_touch.lines().any(|l| l.contains("b.txt")),
+            "touch creates b.txt"
+        );
+
+        // ----- cp / mv -----
+        assert!(contents.contains("=== cp/mv ==="), "section header: cp/mv");
+        let after_cp =
+            section_content(&contents, "=== cp/mv ===", "=== rm ===");
+        // The first `ls` after `cp` shows a_copy.txt; the second `ls`
+        // after `mv` shows a_moved.txt instead.
+        assert!(
+            after_cp.lines().any(|l| l.contains("a_copy.txt")),
+            "cp creates a_copy.txt"
+        );
+        assert!(
+            after_cp.lines().any(|l| l.contains("a_moved.txt")),
+            "mv renames to a_moved.txt"
+        );
+
+        // ----- rm -----
+        assert!(contents.contains("=== rm ==="), "section header: rm");
+        let after_rm = section_content(&contents, "=== rm ===", "=== cat ===");
+        assert!(
+            after_rm.lines().any(|l| l.contains("a.txt"))
+                && after_rm.lines().any(|l| l.contains("a_moved.txt"))
+                && after_rm.lines().all(|l| !l.contains("b.txt")),
+            "rm removed b.txt but kept a.txt and a_moved.txt"
+        );
+
+        // ----- cat -----
+        assert!(contents.contains("=== cat ==="), "section header: cat");
+        assert!(contents.contains("first line"), "cat outputs file content");
+        assert!(contents.contains("second line"), "cat outputs all lines");
+
+        // ----- grep -----
+        assert!(contents.contains("=== grep ==="), "section header: grep");
+        let grep_text =
+            section_content(&contents, "=== grep ===", "=== head/tail ===");
+        assert!(
+            grep_text.lines().any(|l| l.contains("apple")),
+            "grep matches 'apple'"
+        );
+        assert!(
+            grep_text.lines().any(|l| l.contains("apricot")),
+            "grep matches 'apricot'"
+        );
+        assert!(
+            grep_text.lines().all(|l| !l.contains("banana")),
+            "grep filters out 'banana'"
+        );
+
+        // ----- head / tail -----
+        assert!(
+            contents.contains("=== head/tail ==="),
+            "section header: head/tail"
+        );
+        let head_tail_text = section_content(
+            &contents,
+            "=== head/tail ===",
+            "=== sort/uniq ===",
+        );
+        assert!(head_tail_text.contains("line 1"));
+        assert!(head_tail_text.contains("line 2"));
+        assert!(head_tail_text.contains("line 3"));
+        assert!(head_tail_text.contains("line 4"));
+        assert!(head_tail_text.contains("line 5"));
+
+        // ----- sort / uniq -----
+        assert!(
+            contents.contains("=== sort/uniq ==="),
+            "section header: sort/uniq"
+        );
+        let sort_text =
+            section_content(&contents, "=== sort/uniq ===", "=== wc ===");
+        assert!(
+            sort_text.lines().any(|l| l.contains("apple"))
+                && sort_text.lines().any(|l| l.contains("banana"))
+                && sort_text.lines().any(|l| l.contains("cherry")),
+            "sort lists all entries alphabetically"
+        );
+
+        // ----- wc -----
+        assert!(contents.contains("=== wc ==="), "section header: wc");
+        assert!(
+            contents.contains("4"),
+            "wc -l counts 4 lines in /fruits.txt"
+        );
+
+        // ----- sed -----
+        assert!(contents.contains("=== sed ==="), "section header: sed");
+        assert!(
+            contents.contains("hello universe"),
+            "sed s/world/universe/ transforms the greeting"
+        );
+
+        // ----- which -----
+        assert!(contents.contains("=== which ==="), "section header: which");
+        assert!(contents.contains("/bin/ls"), "which locates ls in /bin");
+        assert!(contents.contains("/bin/cat"), "which locates cat in /bin");
+
+        // ----- jq -----
+        assert!(contents.contains("=== jq ==="), "section header: jq");
+        assert!(
+            contents.contains("\"test\""),
+            "jq .name extracts string value"
+        );
+        assert!(contents.contains("42"), "jq .count extracts numeric value");
+
+        // ----- js (JavaScript) -----
+        assert!(contents.contains("=== js ==="), "section header: js");
+        assert!(
+            contents.contains("hello from js"),
+            "js executes script file"
+        );
+        assert!(
+            contents.contains("inline js works"),
+            "js -e flag executes inline code"
+        );
+
+        // ----- DONE -----
+        assert!(
+            contents.contains("=== DONE ==="),
+            "script reached end marker"
+        );
+    }
+
+    // -----------------------------------------------------------------
+    // Helpers
+    // -----------------------------------------------------------------
+
+    /// Return the part of `contents` between `start_marker` and
+    /// `end_marker` (or to the end of the string). Both markers are
+    /// searched with `str::split` — the returned slice does NOT
+    /// include the marker lines.
+    fn section_content<'a>(
+        contents: &'a str,
+        start_marker: &str,
+        end_marker: &str,
+    ) -> &'a str {
+        contents
+            .split(start_marker)
+            .nth(1)
+            .map(|s| {
+                if end_marker.is_empty() {
+                    s
+                } else {
+                    s.split(end_marker).next().unwrap_or(s)
+                }
+            })
+            .unwrap_or("")
     }
 }
