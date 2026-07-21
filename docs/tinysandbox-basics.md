@@ -67,7 +67,7 @@ use tinysandbox::sandbox::Sandbox;
 
 let sandbox = Sandbox::builder()
     .limits(/* configurable Limits struct */)
-    .persist_session(true)  // persist cd/env changes across execs
+    .persist_session(false)  // don't persist cd/env changes across execs
     .build();
 
 // Shell commands

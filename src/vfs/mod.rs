@@ -69,7 +69,6 @@ impl DirectoryVfs {
     /// `DirectoryVfs`. The VFS API provides no way to create symlinks, so
     /// this assumption remains true as long as no one with OS-level access
     /// places a symlink in the root.
-    #[cfg_attr(not(test), expect(dead_code))]
     #[instrument(level = "trace", skip_all)]
     pub fn new(root: impl Into<PathBuf>, _quota: VfsQuota) -> VfsResult<Self> {
         let root: PathBuf = root.into();

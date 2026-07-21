@@ -10,6 +10,7 @@ mod memories;
 mod prelude;
 mod projects;
 mod safe_names;
+mod sandboxes;
 mod session_tokens;
 mod users;
 mod vfs;

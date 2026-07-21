@@ -208,6 +208,28 @@ impl ProjectManager {
             memories,
         })
     }
+
+    /// Create a sandbox for the given project directory.
+    ///
+    /// The project directory must already exist (created by
+    /// [`create_project`](Self::create_project) or
+    /// [`create_or_load_project`](Self::create_or_load_project)).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Will use once server hooked up.")
+    )]
+    pub fn create_sandbox(
+        &self,
+        project: &SafeName,
+    ) -> Result<crate::sandboxes::Sandbox> {
+        let project_dir = self.project_dir(project);
+
+        if !project_dir.is_dir() {
+            miette::bail!("project '{project}' does not exist");
+        }
+
+        crate::sandboxes::Sandbox::new(project_dir)
+    }
 }
 
 /// Read a file's contents if it exists, returning `None` if absent.
@@ -533,6 +555,46 @@ mod tests {
         // Loading again should still work
         let info = mgr.create_or_load_project(&project).unwrap();
         assert!(info.files.is_empty());
+    }
+
+    // -------------------------------------------------------------------
+    // create_sandbox
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn test_create_sandbox_uses_correct_root_dir() {
+        let (mgr, dir) = create_projects_dir_and_manager();
+        let project = safe("my-project");
+
+        // Ensure the project directory exists.
+        mgr.create_project(&project).unwrap();
+
+        let sandbox = mgr.create_sandbox(&project).unwrap();
+
+        // The sandbox root should match the canonicalized project dir.
+        let expected: std::path::PathBuf = dir
+            .child("users")
+            .child("alice")
+            .child("projects")
+            .child("my-project")
+            .path()
+            .canonicalize()
+            .unwrap();
+        assert_eq!(sandbox.root_dir(), expected);
+    }
+
+    #[test]
+    fn test_create_sandbox_errors_for_nonexistent_project() {
+        let (mgr, _dir) = create_projects_dir_and_manager();
+        let project = safe("ghost");
+
+        match mgr.create_sandbox(&project) {
+            Err(err) => {
+                let msg = format!("{err}");
+                assert!(msg.contains("does not exist"), "{msg}");
+            }
+            Ok(_) => panic!("expected error for nonexistent project"),
+        }
     }
 
     // -------------------------------------------------------------------
