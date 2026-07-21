@@ -6,6 +6,7 @@
 use clap::{Parser, Subcommand};
 
 mod cmd;
+mod file_manager;
 mod memories;
 mod prelude;
 mod projects;
