@@ -19,9 +19,11 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use self::truncate::truncate_read;
 use crate::prelude::*;
-use crate::truncate::{self, truncate_read};
 use crate::vfs::NormalizedPath;
+
+mod truncate;
 
 // ---------------------------------------------------------------------------
 // Public types

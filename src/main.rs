@@ -6,14 +6,13 @@
 use clap::{Parser, Subcommand};
 
 mod cmd;
-mod file_manager;
+mod files;
 mod memories;
 mod prelude;
 mod projects;
 mod safe_names;
 mod sandboxes;
 mod session_tokens;
-mod truncate;
 mod users;
 mod vfs;
 

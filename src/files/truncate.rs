@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::file_manager::{ReadError, ReadResult, ReadStatus};
+use super::{ReadError, ReadResult, ReadStatus};
 use crate::prelude::*;
 use crate::vfs::NormalizedPath;
 
