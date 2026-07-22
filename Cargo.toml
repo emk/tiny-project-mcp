@@ -15,6 +15,7 @@ miette = { version = "7.6.0", features = ["fancy"] }
 # enable a feature so that we have argon2::password_hash::rand_core::OsRng
 # available to import.
 password-hash = { version = "0.5", features = ["getrandom"] }
+rmcp = "2.2.0"
 rpassword = "7.5.4"
 serde = { version = "1.0.228", features = ["derive"] }
 serde-saphyr = "0.0.29"

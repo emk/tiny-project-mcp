@@ -325,6 +325,56 @@ Existing deps we already have and will use: `tokio`, `serde`, `tracing`,
 
 ---
 
+## Testing strategy
+
+### Principles
+
+- **No mocking, no dependency injection.** Every test exercises real code
+  wired to real filesystem state (via `assert_fs::TempDir`). This keeps
+  complexity low and confidence high.
+- **Each layer tests its own concern.** Lower layers (FileManager,
+  MemoryManager, ProjectManager, etc.) get thorough coverage of their own
+  edge cases. The MCP handler layer tests only what's new — wiring,
+  output formatting — without re-testing lower-layer logic.
+- **One success + one meaningful failure per tool boundary.** At the
+  handler level, a single success case proves the wiring is correct, and
+  one representative error (e.g., file not found, invalid session token)
+  proves error propagation works. The error text comes from the internal
+  API's `Display` impl, which is already tested. The exception to this
+  would be if a tool has extra logic for some reason, which might
+  force more tests. But mostly these are thin wrappers.
+- **Formatting tests are minimal.** Success output is either trivial
+  (one name per line, confirmation text) or raw content — inline code,
+  no separate formatting helpers. Errors carry their own `Display` impls
+  (tested below). The only complex formatting is `create_or_load_project`,
+  which should get a `Display` impl on `ProjectInfo` in `src/projects.rs`
+  with its own tests there.
+- **Unit tests live in source files** (`#[cfg(test)]` in `src/mcp/tools.rs`,
+  `src/mcp/server.rs`, etc.). The `tests/` directory is reserved for
+  binary-level integration (`tests/cli.rs`).
+
+### What gets tested where
+
+| Location | What's tested |
+|----------|---------------|
+| `src/projects.rs` `#[cfg(test)]` | `ProjectInfo::Display` (complex formatting for `create_or_load_project`) |
+| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic
+| | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. |
+| `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid credentials, missing header, wrong password, invalid base64 (via `axum::test::TestServer`).
+| | Config loading — file parsing, CLI overrides, missing file defaults. |
+| `tests/cli.rs` | Binary life cycle — server boots, responds to HTTP, one full session flow, auth failure. |
+
+### What we don't test at the MCP layer
+
+- **File truncation, line limits, offsets** — tested in `src/file_manager.rs`.
+- **Edit validation** (empty oldText, overlaps, uniqueness) — tested there.
+- **Memory YAML parsing, invalid front-matter** — tested in `src/memories.rs`.
+- **Project directory creation, AGENTS.md listing, file discovery** —
+  tested in `src/projects.rs`.
+- **Session token encoding/decoding** — tested in `src/session_tokens.rs`.
+
+---
+
 ## Prompt polishing
 
 Ideally, the fixed portion of this "project prompt" should fit in roughly 1k tokens or less. Modern agentic models work better with smaller prompts.
