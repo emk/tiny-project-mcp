@@ -1,8 +1,8 @@
-//! File read/write operations.
+//! File read/write/edit operations.
 //!
-//! Provides [`FileManager`], a struct that offers `read` and `write` operations
-//! on files inside a project's sandbox directory. It follows the same pattern
-//! as [`MemoryManager`](crate::memories::MemoryManager).
+//! Provides [`FileManager`], a struct that offers `read`, `write`, and `edit`
+//! operations on files inside a project's sandbox directory. It follows the
+//! same pattern as [`MemoryManager`](crate::memories::MemoryManager).
 //!
 //! The design specified in `plans/file-manager.md` was originally inspired by
 //! [pi-agent](https://github.com/earendil-works/pi)'s
@@ -13,6 +13,7 @@
 //! Pi-agent (the original inspiration) is copyright (c) 2025 Mario Zechner
 //! and licensed under the MIT License.
 
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -118,6 +119,154 @@ pub(crate) enum WriteError {
     },
 }
 
+/// Errors that can occur during [`FileManager::edit`].
+///
+/// Display is implemented manually below rather than via `#[error]`
+/// because several variants need to format differently based on
+/// `is_multiple` or `count`.
+#[derive(Debug, Error)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum EditError {
+    /// `fs::read_to_string` or `fs::write` failed.
+    Io {
+        path: NormalizedPath,
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// An edit has an empty `old_text`.
+    EmptyOldText {
+        path: NormalizedPath,
+        index: usize,
+        /// When `true`, formats as `edits[{index}].oldText`.
+        is_multiple: bool,
+    },
+
+    /// `old_text` not found in the file.
+    TextNotFound {
+        path: NormalizedPath,
+        index: usize,
+        /// When `true`, formats as `edits[{index}]`.
+        is_multiple: bool,
+    },
+
+    /// `old_text` appears more than once.
+    TextNotUnique {
+        path: NormalizedPath,
+        index: usize,
+        /// Number of occurrences found.
+        count: usize,
+        /// When `true`, formats as `edits[{index}]`.
+        is_multiple: bool,
+    },
+
+    /// Edits overlap in the file content.
+    OverlappingEdits {
+        path: NormalizedPath,
+        i: usize,
+        j: usize,
+    },
+
+    /// After applying all edits, the content is unchanged.
+    NoChanges { path: NormalizedPath, count: usize },
+}
+
+// ---------------------------------------------------------------------------
+// Custom Display for EditError
+//
+// Manual impl because the messages depend on `is_multiple` / `count`.
+// `thiserror`'s `#[error]` doesn't support conditional formatting, so
+// we write the formatting logic here and leave `#[derive(Error)]` to
+// handle the Error trait (source() etc.).
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Custom Display for EditError
+//
+// We use a manual `Display` impl instead of `#[error("...")]` macros
+// because several variants need to format differently based on
+// `is_multiple`. The `#[error("{0}")]` on each variant delegates to
+// this impl.
+// ---------------------------------------------------------------------------
+
+impl fmt::Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EditError::Io { path, source } => {
+                write!(f, "could not read/write '{path}': {source}")
+            }
+            EditError::EmptyOldText {
+                path,
+                index,
+                is_multiple,
+            } => {
+                if *is_multiple {
+                    write!(
+                        f,
+                        "edits[{index}].oldText must not be empty in '{path}'."
+                    )
+                } else {
+                    write!(f, "oldText must not be empty in '{path}'.")
+                }
+            }
+            EditError::TextNotFound {
+                path,
+                index,
+                is_multiple,
+            } => {
+                if *is_multiple {
+                    write!(
+                        f,
+                        "Could not find edits[{index}] in '{path}'. The oldText must match exactly including all whitespace and newlines."
+                    )
+                } else {
+                    write!(
+                        f,
+                        "Could not find the exact text in '{path}'. The old text must match exactly including all whitespace and newlines."
+                    )
+                }
+            }
+            EditError::TextNotUnique {
+                path,
+                index,
+                count,
+                is_multiple,
+            } => {
+                if *is_multiple {
+                    write!(
+                        f,
+                        "Found {count} occurrences of edits[{index}] in '{path}'. Each oldText must be unique. Please provide more context to make it unique."
+                    )
+                } else {
+                    write!(
+                        f,
+                        "Found {count} occurrences of the text in '{path}'. The text must be unique. Please provide more context to make it unique."
+                    )
+                }
+            }
+            EditError::OverlappingEdits { path, i, j } => {
+                write!(
+                    f,
+                    "edits[{i}] and edits[{j}] overlap in '{path}'. Merge them into one edit or target disjoint regions."
+                )
+            }
+            EditError::NoChanges { path, count } => {
+                if *count > 1 {
+                    write!(
+                        f,
+                        "No changes made to '{path}'. The replacements produced identical content."
+                    )
+                } else {
+                    write!(
+                        f,
+                        "No changes made to '{path}'. The replacement produced identical content. This might indicate an issue with special characters or the text not existing as expected."
+                    )
+                }
+            }
+        }
+    }
+}
+
 /// Result of [`FileManager::write`].
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(not(test), allow(dead_code))]
@@ -128,7 +277,26 @@ pub struct WriteResult {
     pub path: String,
 }
 
-/// Manages file read/write for a single project.
+/// A single edit operation: replace `old_text` with `new_text`.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct Edit {
+    /// The exact text to find (must appear exactly once).
+    pub old_text: String,
+    /// The replacement text.
+    pub new_text: String,
+}
+
+/// Result of [`FileManager::edit`].
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct EditResult {
+    /// Number of patches applied (always equal to the number of
+    /// [`Edit`] entries on success).
+    pub patches_applied: usize,
+}
+
+/// Manages file read/write/edit for a single project.
 ///
 /// Operates directly on the host filesystem at `root`, **not** through
 /// the VFS layer. This is safe because [`DirectoryVfs`](crate::vfs::DirectoryVfs)
@@ -241,6 +409,157 @@ impl FileManager {
         Ok(WriteResult {
             bytes_written,
             path: path.to_string(),
+        })
+    }
+
+    /// Edit a file with exact-text replacements.
+    ///
+    /// Each [`Edit`] contains `old_text` (the text to replace) and `new_text`
+    /// (the replacement). Matching is exact — no line-ending normalisation,
+    /// no BOM stripping, no fuzzy matching. See §Skipped for v1 in the plan.
+    ///
+    /// # Validation (applied in order)
+    ///
+    /// 1. **Empty oldText**: Any edit with an empty `old_text` is rejected.
+    /// 2. **Existence**: Each `old_text` must appear at least once in the file.
+    /// 3. **Uniqueness**: Each `old_text` must appear exactly once.
+    /// 4. **Overlap**: Edits must not overlap in the file.
+    /// 5. **No-change**: After applying all edits, the result must differ
+    ///    from the original.
+    ///
+    /// Edits are applied in reverse order (right-to-left by match position)
+    /// so that earlier offsets remain valid after later replacements.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`EditError`] if any validation check fails or the file
+    /// cannot be read/written.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Will use once server hooked up.")
+    )]
+    #[allow(
+        clippy::expect_used,
+        reason = "checked_add values are bounded by file content length (≤~100KB), can't overflow"
+    )]
+    pub fn edit(
+        &self,
+        path: &NormalizedPath,
+        edits: &[Edit],
+    ) -> Result<EditResult, EditError> {
+        let real_path = path.real_path(&self.root);
+        let total_edits = edits.len();
+
+        // Read the current file content.
+        let content =
+            fs::read_to_string(&real_path).map_err(|e| EditError::Io {
+                path: path.clone(),
+                source: e,
+            })?;
+
+        // Step 1 – 4: Validate edits and collect match positions.
+        // Each entry: (byte_offset_in_content, edit_index)
+        let mut matches: Vec<(usize, usize)> = Vec::with_capacity(total_edits);
+
+        for (i, edit) in edits.iter().enumerate() {
+            // (1) Empty oldText check.
+            if edit.old_text.is_empty() {
+                return Err(EditError::EmptyOldText {
+                    path: path.clone(),
+                    index: i,
+                    is_multiple: total_edits > 1,
+                });
+            }
+
+            // (2) + (3) Existence and uniqueness via iterating matches.
+            let needle = &edit.old_text;
+            let mut offsets: Vec<usize> = Vec::new();
+            let mut search_from = 0;
+            while let Some(pos) =
+                content[search_from..].find(needle).map(|found_at| {
+                    search_from.checked_add(found_at).expect(
+                        "search_from + found_at bounded by content length",
+                    )
+                })
+            {
+                offsets.push(pos);
+                search_from = pos
+                    .checked_add(needle.len())
+                    .expect("pos + needle_len bounded by content length");
+            }
+
+            if offsets.is_empty() {
+                return Err(EditError::TextNotFound {
+                    path: path.clone(),
+                    index: i,
+                    is_multiple: total_edits > 1,
+                });
+            }
+
+            if offsets.len() > 1 {
+                return Err(EditError::TextNotUnique {
+                    path: path.clone(),
+                    index: i,
+                    count: offsets.len(),
+                    is_multiple: total_edits > 1,
+                });
+            }
+
+            matches.push((offsets[0], i));
+        }
+
+        // (4) Overlap check — sort by offset first.
+        matches.sort_by_key(|&(offset, _)| offset);
+        for pair in matches.windows(2) {
+            let prev = &pair[0];
+            let cur = &pair[1];
+            let prev_end = prev
+                .0
+                .checked_add(edits[prev.1].old_text.len())
+                .expect("prev.0 + old_text.len() bounded by content length");
+            if prev_end > cur.0 {
+                return Err(EditError::OverlappingEdits {
+                    path: path.clone(),
+                    i: prev.1,
+                    j: cur.1,
+                });
+            }
+        }
+
+        // (5) Apply edits (right-to-left by offset) to produce new content.
+        matches.sort_by_key(|&(offset, _)| std::cmp::Reverse(offset));
+        let mut result = String::from(&content);
+        for &(offset, edit_idx) in &matches {
+            let old_text = &edits[edit_idx].old_text;
+            let new_text = &edits[edit_idx].new_text;
+            let old_len = old_text.len();
+
+            let mut new_result = String::with_capacity(result.len());
+            new_result.push_str(&result[..offset]);
+            new_result.push_str(new_text);
+            let tail_start = offset
+                .checked_add(old_len)
+                .expect("offset + old_len bounded by result length");
+            new_result.push_str(&result[tail_start..]);
+            result = new_result;
+        }
+
+        // (5b) No-change check.
+        if result == content {
+            return Err(EditError::NoChanges {
+                path: path.clone(),
+                count: total_edits,
+            });
+        }
+
+        // Write the new content to disk.
+        fs::write(&real_path, &result).map_err(|e| EditError::Io {
+            path: path.clone(),
+            source: e,
+        })?;
+
+        Ok(EditResult {
+            patches_applied: total_edits,
         })
     }
 }
@@ -701,5 +1020,343 @@ mod tests {
             std::fs::read_to_string(file_path.path()).unwrap(),
             "- [x] done"
         );
+    }
+
+    // -------------------------------------------------------------------
+    // edit tests — success cases
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn edit_single_replacement() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("hello.txt");
+        file_path.write_str("hello world").unwrap();
+
+        let result = mgr
+            .edit(
+                &normalized("/hello.txt"),
+                &[Edit {
+                    old_text: "hello".to_string(),
+                    new_text: "goodbye".to_string(),
+                }],
+            )
+            .unwrap();
+
+        assert_eq!(result.patches_applied, 1);
+        assert_eq!(
+            std::fs::read_to_string(file_path.path()).unwrap(),
+            "goodbye world"
+        );
+    }
+
+    #[test]
+    fn edit_multiple_disjoint_replacements() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("list.txt");
+        file_path.write_str("alpha\nbeta\ngamma").unwrap();
+
+        let result = mgr
+            .edit(
+                &normalized("/list.txt"),
+                &[
+                    Edit {
+                        old_text: "alpha".to_string(),
+                        new_text: "one".to_string(),
+                    },
+                    Edit {
+                        old_text: "gamma".to_string(),
+                        new_text: "three".to_string(),
+                    },
+                ],
+            )
+            .unwrap();
+
+        assert_eq!(result.patches_applied, 2);
+        assert_eq!(
+            std::fs::read_to_string(file_path.path()).unwrap(),
+            "one\nbeta\nthree"
+        );
+    }
+
+    #[test]
+    fn edit_replaces_text_at_start_middle_end() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("sections.txt");
+        file_path.write_str("A\nB\nC").unwrap();
+
+        let result = mgr
+            .edit(
+                &normalized("/sections.txt"),
+                &[
+                    Edit {
+                        old_text: "A".to_string(),
+                        new_text: "X".to_string(),
+                    },
+                    Edit {
+                        old_text: "B".to_string(),
+                        new_text: "Y".to_string(),
+                    },
+                    Edit {
+                        old_text: "C".to_string(),
+                        new_text: "Z".to_string(),
+                    },
+                ],
+            )
+            .unwrap();
+
+        assert_eq!(result.patches_applied, 3);
+        assert_eq!(
+            std::fs::read_to_string(file_path.path()).unwrap(),
+            "X\nY\nZ"
+        );
+    }
+
+    // -------------------------------------------------------------------
+    // edit tests — failure cases
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn edit_empty_old_text_single() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("content").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[Edit {
+                    old_text: "".to_string(),
+                    new_text: "x".to_string(),
+                }],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("oldText must not be empty"), "got: {msg}");
+    }
+
+    #[test]
+    fn edit_empty_old_text_multiple() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("content").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[
+                    Edit {
+                        old_text: "".to_string(),
+                        new_text: "x".to_string(),
+                    },
+                    Edit {
+                        old_text: "content".to_string(),
+                        new_text: "y".to_string(),
+                    },
+                ],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("edits[0].oldText must not be empty"),
+            "got: {msg}"
+        );
+    }
+
+    #[test]
+    fn edit_text_not_found_single() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("hello world").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[Edit {
+                    old_text: "goodbye".to_string(),
+                    new_text: "hi".to_string(),
+                }],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("Could not find the exact text"), "got: {msg}");
+    }
+
+    #[test]
+    fn edit_text_not_found_multiple() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("hello world").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[
+                    Edit {
+                        old_text: "hello".to_string(),
+                        new_text: "hi".to_string(),
+                    },
+                    Edit {
+                        old_text: "missing".to_string(),
+                        new_text: "there".to_string(),
+                    },
+                ],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("Could not find edits[1]"), "got: {msg}");
+    }
+
+    #[test]
+    fn edit_text_not_unique_single() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("foo foo foo").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[Edit {
+                    old_text: "foo".to_string(),
+                    new_text: "bar".to_string(),
+                }],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("Found 3 occurrences of the text"),
+            "got: {msg}"
+        );
+    }
+
+    #[test]
+    fn edit_text_not_unique_multiple() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("foo bar foo").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[
+                    Edit {
+                        old_text: "bar".to_string(),
+                        new_text: "baz".to_string(),
+                    },
+                    Edit {
+                        old_text: "foo".to_string(),
+                        new_text: "qux".to_string(),
+                    },
+                ],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("Found 2 occurrences of edits[1]"),
+            "got: {msg}"
+        );
+    }
+
+    #[test]
+    fn edit_overlapping_edits() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("abcdef").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[
+                    Edit {
+                        old_text: "abc".to_string(),
+                        new_text: "xyz".to_string(),
+                    },
+                    Edit {
+                        old_text: "bcd".to_string(),
+                        new_text: "---".to_string(),
+                    },
+                ],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("overlap in '/f.txt'"), "got: {msg}");
+    }
+
+    #[test]
+    fn edit_no_changes_single() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("hello").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[Edit {
+                    old_text: "hello".to_string(),
+                    new_text: "hello".to_string(),
+                }],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("produced identical content"), "got: {msg}");
+        // Single edit gets the longer message about special characters.
+        assert!(msg.contains("This might indicate an issue"), "got: {msg}");
+    }
+
+    #[test]
+    fn edit_no_changes_multiple() {
+        let (mgr, dir) = setup_manager();
+        let file_path = dir.child("my-project").child("f.txt");
+        file_path.write_str("hello.world").unwrap();
+
+        let err = mgr
+            .edit(
+                &normalized("/f.txt"),
+                &[
+                    Edit {
+                        old_text: "hello".to_string(),
+                        new_text: "hello".to_string(),
+                    },
+                    Edit {
+                        old_text: "world".to_string(),
+                        new_text: "world".to_string(),
+                    },
+                ],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("produced identical content"), "got: {msg}");
+        // Multiple edits get the shorter message without special-char hint.
+        assert!(
+            msg.contains("The replacements produced identical content."),
+            "got: {msg}"
+        );
+    }
+
+    #[test]
+    fn edit_nonexistent_file_errors() {
+        let (mgr, _dir) = setup_manager();
+
+        let err = mgr
+            .edit(
+                &normalized("/ghost.txt"),
+                &[Edit {
+                    old_text: "anything".to_string(),
+                    new_text: "nothing".to_string(),
+                }],
+            )
+            .unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("could not read/write"), "got: {msg}");
+        assert!(msg.contains("/ghost.txt"), "got: {msg}");
     }
 }

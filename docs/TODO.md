@@ -23,9 +23,9 @@
     - [x] Fix `real` path pattern
   - [x] Creating a tinysandbox for a project with VFS hooked up
   - [x] Add a test that creates and runs a "shell script" using common commands, `jq` and `js`
-  - [ ] Implement pi-agent-like built-in commands as per the plan
+  - [x] Implement pi-agent-like built-in commands as per the plan
     - [x] The memory commands are already done
     - [x] `bash` commands will be included in sandbox API
-    - [ ] File-related commands go on `FileManager` and mimic pi-agent's public interface for compatibility with agents that have been trained against `pi-agent` 
+    - [x] File-related commands go on `FileManager` and mimic pi-agent's public interface for compatibility with agents that have been trained against `pi-agent` 
 - [ ] Actually build the MCP (without file resources, also consider renaming commands to `project_` in the MCP API?)
 - [ ] Maybe add file resources
