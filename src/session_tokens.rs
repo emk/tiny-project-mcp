@@ -1,3 +1,5 @@
+//! Session tokens for identifying active project sessions.
+
 use base64::Engine;
 
 use crate::prelude::*;

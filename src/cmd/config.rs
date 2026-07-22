@@ -1,3 +1,5 @@
+//! Configuration subcommand for managing `config.toml`.
+
 use clap::{Args, Subcommand};
 
 use crate::prelude::*;

@@ -1,3 +1,5 @@
+//! Commonly-used imports and re-exports.
+
 pub use miette::Result;
 pub use tracing::{debug, instrument, trace, warn};
 

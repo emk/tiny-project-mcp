@@ -1,3 +1,5 @@
+//! Project lifecycle management (create, load, read/write files).
+
 use std::{fs, path::PathBuf};
 
 use crate::{

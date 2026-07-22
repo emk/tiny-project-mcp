@@ -1,3 +1,5 @@
+//! Persistent memory system backed by the sandbox VFS.
+
 use std::{
     fs,
     path::{Path, PathBuf},

@@ -1,3 +1,5 @@
+//! Validated name types for users, projects, and memories.
+
 use crate::prelude::*;
 
 /// A validated name for users and projects.

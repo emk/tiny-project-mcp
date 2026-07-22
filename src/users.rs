@@ -1,3 +1,5 @@
+//! User account management with argon2 password hashing.
+
 use std::{fs, path::PathBuf};
 
 use argon2::{

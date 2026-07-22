@@ -1,3 +1,5 @@
+//! User management subcommand (add, passwd, list, delete).
+
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};

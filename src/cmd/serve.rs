@@ -1,3 +1,5 @@
+//! MCP server subcommand.
+
 use clap::Args;
 
 use crate::prelude::*;
