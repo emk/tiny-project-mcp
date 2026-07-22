@@ -1,6 +1,6 @@
 # File Manager — Read, Write, Edit
 
-> **Status:** Draft — updated 2026-07-20 after review. Clarifications:
+> **Status:** Implemented, with tweaks. Clarifications:
 > - Phase order: truncate.rs first, then file_manager.rs, then wire-up.
 > - `NormalizedPath` is a poka-yoke: callers must normalize before calling.
 > - Return types are raw data structs; Display/formatting deferred.

@@ -1,6 +1,6 @@
 # Server Architecture
 
-> **Status:** Draft
+> **Status:** Historical design reference, partially superceded by [mcp-v1](./mcp-v1.md).
 
 This document answers the three server-side design questions: configuration layout, CLI subcommands, and server integration. It also introduces the filesystem-backed VFS we need, since tinysandbox only ships `InMemoryVfs`.
 

@@ -27,5 +27,6 @@
     - [x] The memory commands are already done
     - [x] `bash` commands will be included in sandbox API
     - [x] File-related commands go on `FileManager` and mimic pi-agent's public interface for compatibility with agents that have been trained against `pi-agent` 
-- [ ] Actually build the MCP (without file resources, also consider renaming commands to `project_` in the MCP API?)
+- [ ] Rename file_manager.rs to files.rs for consistency and add ProjectManager::file_manager.
+- [ ] Actually build the MCP (without file resources)
 - [ ] Maybe add file resources
