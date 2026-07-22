@@ -1,5 +1,7 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -283,9 +285,9 @@ fn parse_memory_file(path: &Path) -> Option<Memory> {
 
 #[cfg(test)]
 mod tests {
+    use assert_fs::{TempDir, prelude::*};
+
     use super::*;
-    use assert_fs::TempDir;
-    use assert_fs::prelude::*;
 
     // -------------------------------------------------------------------
     // Helper

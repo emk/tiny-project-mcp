@@ -11,14 +11,11 @@
 
 use std::path::{Path, PathBuf};
 
-use tinysandbox::sandbox::Sandbox as TinySandbox;
-use tinysandbox::vfs::VfsQuota;
-
-use crate::prelude::*;
-use crate::vfs::DirectoryVfs;
-
 // Re-export for MCP tool handlers.
 pub use tinysandbox::sandbox::ExecResult;
+use tinysandbox::{sandbox::Sandbox as TinySandbox, vfs::VfsQuota};
+
+use crate::{prelude::*, vfs::DirectoryVfs};
 
 /// A sandbox for a single project, backed by a filesystem VFS.
 ///
@@ -91,9 +88,9 @@ impl Sandbox {
 
 #[cfg(test)]
 mod tests {
+    use assert_fs::{TempDir, prelude::*};
+
     use super::*;
-    use assert_fs::TempDir;
-    use assert_fs::prelude::*;
 
     /// Run the comprehensive sandbox test script and verify all core
     /// builtins produce expected output.

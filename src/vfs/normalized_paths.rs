@@ -25,8 +25,7 @@
 //! Vendored from tinysandbox's `vfs/path.rs` and wrapped in a `NormalizedPath`
 //! newtype to prevent accidental use of unnormalized paths.
 
-use std::fmt;
-use std::path::PathBuf;
+use std::{fmt, path::PathBuf};
 
 use tinysandbox::vfs::{Errno, VfsError, VfsResult};
 
@@ -107,8 +106,9 @@ fn normalize_path_inner(path: &str) -> VfsResult<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::NormalizedPath;
     use tinysandbox::vfs::Errno;
+
+    use super::NormalizedPath;
 
     #[test]
     fn normalization_resolves_dots_and_collapses_slashes() {

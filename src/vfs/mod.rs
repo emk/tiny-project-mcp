@@ -7,18 +7,21 @@ mod normalized_paths;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
-use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Seek, SeekFrom, Write},
+    path::PathBuf,
+    sync::{Mutex, MutexGuard},
+};
 
-use crate::prelude::*;
 pub use normalized_paths::NormalizedPath;
 use tinysandbox::vfs::{
     DirEntry, Errno, FileHandle, FileType, Metadata, OpenMode, Vfs, VfsError,
     VfsQuota, VfsResult, VfsStats,
 };
+
+use crate::prelude::*;
 
 /// A VFS implementation backed by a real directory on the host filesystem.
 ///

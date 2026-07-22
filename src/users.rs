@@ -1,9 +1,11 @@
-use std::fs;
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
-use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{PasswordHash, PasswordHasher, SaltString};
+use argon2::{
+    Argon2,
+    password_hash::{
+        PasswordHash, PasswordHasher, SaltString, rand_core::OsRng,
+    },
+};
 
 use crate::prelude::*;
 
@@ -199,9 +201,9 @@ fn hash_password(password: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use assert_fs::{TempDir, prelude::*};
+
     use super::*;
-    use assert_fs::TempDir;
-    use assert_fs::prelude::*;
 
     fn setup() -> (UserManager, TempDir) {
         let dir = TempDir::new().unwrap();

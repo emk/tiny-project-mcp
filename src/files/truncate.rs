@@ -10,8 +10,7 @@
 use std::fmt;
 
 use super::{ReadError, ReadResult, ReadStatus};
-use crate::prelude::*;
-use crate::vfs::NormalizedPath;
+use crate::{prelude::*, vfs::NormalizedPath};
 
 // ---------------------------------------------------------------------------
 // Constants

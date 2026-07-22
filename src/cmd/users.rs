@@ -2,8 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 
-use crate::prelude::*;
-use crate::users::UserManager;
+use crate::{prelude::*, users::UserManager};
 
 /// Manage users
 #[derive(Args)]

@@ -1,8 +1,9 @@
-use std::fs;
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
-use crate::memories::{MemoryInfo, MemoryManager};
-use crate::prelude::*;
+use crate::{
+    memories::{MemoryInfo, MemoryManager},
+    prelude::*,
+};
 
 /// The response from `create_or_load_project`.
 #[derive(Debug, Clone, PartialEq)]
@@ -299,9 +300,9 @@ fn list_files_dir(files_dir: &std::path::Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use assert_fs::{TempDir, prelude::*};
+
     use super::*;
-    use assert_fs::TempDir;
-    use assert_fs::prelude::*;
 
     fn safe(name: &str) -> SafeName {
         SafeName::new(name).unwrap()

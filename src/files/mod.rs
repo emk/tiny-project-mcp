@@ -13,15 +13,15 @@
 //! Pi-agent (the original inspiration) is copyright (c) 2025 Mario Zechner
 //! and licensed under the MIT License.
 
-use std::fmt;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    fmt, fs,
+    path::{Path, PathBuf},
+};
 
 use thiserror::Error;
 
 use self::truncate::truncate_read;
-use crate::prelude::*;
-use crate::vfs::NormalizedPath;
+use crate::{prelude::*, vfs::NormalizedPath};
 
 mod truncate;
 
@@ -572,9 +572,9 @@ impl FileManager {
 
 #[cfg(test)]
 mod tests {
+    use assert_fs::{TempDir, prelude::*};
+
     use super::*;
-    use assert_fs::TempDir;
-    use assert_fs::prelude::*;
 
     // -------------------------------------------------------------------
     // Helpers
