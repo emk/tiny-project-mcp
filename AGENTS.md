@@ -17,8 +17,10 @@ This project will add a basic "project" support to a web-based LLM chat system l
     - `users.rs`: User account management.
     - `projects.rs`: Project management for users.
     - `memories.rs`: Super-simple memory system using files inside the sandbox VFS.
-    - `vfs.rs`: `tinysandbox`-compatible VFS backed by the filesystem.
+    - `vfs/`: `tinysandbox`-compatible VFS backed by the filesystem.
+    - `files/`: pi-agent inspired file read/write/edit routines.
     - `sandboxes.rs`: Wrapper around `tinysandbox`.
+    - `session_tokens.rs`: 
 - `tests/`: Integration tests for the CLI interface.
     - `cli.rs`: Main integration test binary for testing the CLI.
     - `fixtures/`: Files and directories needed to test.
@@ -71,18 +73,11 @@ All public items must be documented.
 
 ### Prefer correctness
 
-Do not silently hide errors or lose data. It's better to fail clearly and obviously.
+Do not silently hide errors or lose data, including lossy conversion of non-UTF-8 data to UTF-8 (except for diagnostic output). It's better to fail clearly and obviously.
 
-### String vs OsString, and "lossy" conversion functions
+### "Poka-yoke" wrapper types
 
-This program frequently manipulates paths and environment variables, which can be losslessly-represented using Path, Pathbuf, OsStr and OsString. The rules are:
-
-- It is only acceptable to silently loose non-UTF8 data in user-facing diagnostic output.
-- If we cannot preserve non-UTF-8 data on other code paths, it is better to error cleanly.
-- Our configuration files are UTF-8 only, and this is OK.
-- It is fine to support OsString in CLI arguments, environment variables, etc., if this does not add too much complexity.
-
-The overall principle is that non-UTF-8 data is a reality, and we would prefer to handle it correctly. But there may be edge cases (like config files) where this is poorly-supported, and that's OK.
+Rather than working with raw, possibility-unvalidated strings or paths, we use types like `SafeName`, `NormalizedPath`, etc. These function as "digital poka-yoke devices" that prevent API misuse at the type-system level, and minimize the risk of sandbox escape via path traversal.
 
 ### Unsafe Code
 
@@ -90,7 +85,7 @@ Unsafe code is forbidden, except cases where we need to bind operating-system-sp
 
 ### Arithmetic and Numeric Conversionsg 
 
-Don't use arithmetic that can panic on overflow. Use `checked_*`, `saturating_*`, or `wrapping_*` methods instead. Whenever feasible, propagate and report failures as errors.
+Don't use arithmetic that can panic on overflow. Use `strict_*`, `checked_*`, `saturating_*`, or `wrapping_*` methods instead. Whenever feasible, propagate and report failures as errors.
 
 Avoid `as` casts for numeric conversions. Prefer `From` or `TryFrom`, and propagate errors up the call chain.
 

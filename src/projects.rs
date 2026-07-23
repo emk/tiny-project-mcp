@@ -86,6 +86,24 @@ impl ProjectManager {
         MemoryManager::new(&self.project_dir(project))
     }
 
+    /// Create a [`FileManager`](crate::files::FileManager) for the given
+    /// project.
+    ///
+    /// The project directory must already exist (created by
+    /// [`create_project`](Self::create_project) or
+    /// [`create_or_load_project`](Self::create_or_load_project)).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Will use once server hooked up.")
+    )]
+    pub fn file_manager(
+        &self,
+        project: &SafeName,
+    ) -> Result<crate::files::FileManager> {
+        let project_dir = self.project_dir(project);
+        crate::files::FileManager::new(&project_dir)
+    }
+
     /// Create a new project directory.
     ///
     /// Creates an empty project directory. Errors if the project already
@@ -584,6 +602,32 @@ mod tests {
             .canonicalize()
             .unwrap();
         assert_eq!(sandbox.root_dir(), expected);
+    }
+
+    // -------------------------------------------------------------------
+    // file_manager
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn test_file_manager_uses_correct_root_dir() {
+        let (mgr, dir) = create_projects_dir_and_manager();
+        let project = safe("file-mgr-test");
+
+        // Ensure the project directory exists.
+        mgr.create_project(&project).unwrap();
+
+        let fm = mgr.file_manager(&project).unwrap();
+
+        // The file manager root should match the canonicalized project dir.
+        let expected: std::path::PathBuf = dir
+            .child("users")
+            .child("alice")
+            .child("projects")
+            .child("file-mgr-test")
+            .path()
+            .canonicalize()
+            .unwrap();
+        assert_eq!(fm.root_dir(), expected);
     }
 
     #[test]

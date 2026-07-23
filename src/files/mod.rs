@@ -325,10 +325,6 @@ impl FileManager {
     ///
     /// The project root is canonicalized to an absolute path with symlinks
     /// resolved. This is a one-time cost paid at construction.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn new(project_dir: &Path) -> Result<Self> {
         let root = fs::canonicalize(project_dir).map_err(|e| {
             // We can use real paths in this error because this is called
@@ -340,6 +336,15 @@ impl FileManager {
             )
         })?;
         Ok(Self { root })
+    }
+
+    /// The canonicalized host-filesystem root directory of this manager.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Will use once server hooked up.")
+    )]
+    pub fn root_dir(&self) -> &Path {
+        &self.root
     }
 
     /// Read a file, returning text content.
