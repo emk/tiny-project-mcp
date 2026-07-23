@@ -22,6 +22,135 @@ pub struct ProjectInfo {
     pub memories: Vec<MemoryInfo>,
 }
 
+impl std::fmt::Display for ProjectInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Opening — pi-agent style role announcement.
+        writeln!(
+            f,
+            "You are an expert coding assistant operating inside \
+             project \"{}\", a project-level sandbox environment. \
+             You help users by reading files, executing commands, \
+             editing code, and writing new files.",
+            self.project
+        )?;
+        writeln!(f)?;
+
+        // Session token — must be included for subsequent tool calls.
+        writeln!(f, "## Session")?;
+        writeln!(f)?;
+        writeln!(f, "**Project:** {}", self.project)?;
+        writeln!(f, "**Session token:** `{}`", self.session_token)?;
+        writeln!(
+            f,
+            "\nPass this token with every tool call to associate \
+             it with this project."
+        )?;
+        writeln!(f)?;
+
+        // Project prompt (AGENTS.md content), if present.
+        if let Some(prompt) = &self.prompt {
+            writeln!(f, "## Project prompt")?;
+            writeln!(f)?;
+            writeln!(f, "{}", prompt.trim())?;
+            writeln!(f)?;
+        }
+
+        // Sandbox environment — use tinysandbox's ready-made prompt chunks.
+        writeln!(f, "## Sandbox")?;
+        writeln!(f)?;
+        writeln!(f, "{}", tinysandbox::prompts::OVERVIEW)?;
+        writeln!(f)?;
+        writeln!(f, "{}", tinysandbox::prompts::SHELL)?;
+        writeln!(f)?;
+        writeln!(f, "{}", tinysandbox::prompts::BUILTINS)?;
+        writeln!(f)?;
+        writeln!(f, "{}", tinysandbox::prompts::SESSION_EPHEMERAL)?;
+        writeln!(f)?;
+        writeln!(f, "{}", tinysandbox::prompts::JQ)?;
+        writeln!(f)?;
+        writeln!(f, "{}", tinysandbox::prompts::JS)?;
+        writeln!(f)?;
+
+        // File listing.
+        if !self.files.is_empty() {
+            writeln!(f, "## Files")?;
+            writeln!(f)?;
+            for path in &self.files {
+                writeln!(f, "- {}", path)?;
+            }
+            writeln!(f)?;
+        }
+
+        // Memory summaries (name + description only, bodies are stored
+        // separately).
+        if !self.memories.is_empty() {
+            writeln!(f, "## Memories")?;
+            writeln!(f)?;
+            for mem in &self.memories {
+                writeln!(f, "- **{}**: {}", mem.name, mem.description)?;
+            }
+            writeln!(f)?;
+        }
+
+        // One-line tool summaries — full parameter docs live in the MCP
+        // schema, but a terse reminder helps the model select tools.
+        writeln!(f, "## Commands")?;
+        writeln!(f)?;
+        writeln!(f, "- `read(path, offset?, limit?)` — Read file contents.")?;
+        writeln!(f, "- `write(path, content)` — Write or overwrite files.")?;
+        writeln!(f, "- `edit(path, edits)` — Apply exact-text replacements.")?;
+        writeln!(
+            f,
+            "- `bash(command, timeout?)` — Execute commands in \
+             the sandbox."
+        )?;
+        writeln!(
+            f,
+            "- `write_memory(name, description, body)` — Store a \
+             persistent memory."
+        )?;
+        writeln!(f, "- `read_memory(name)` — Read a stored memory by name.")?;
+        writeln!(
+            f,
+            "- `list_memories()` — List all memories with \
+             descriptions."
+        )?;
+        writeln!(f)?;
+
+        // Usage guidelines — pi-agent style.
+        writeln!(f, "## Guidelines")?;
+        writeln!(f)?;
+        writeln!(
+            f,
+            "- **read**: Use to examine files instead of `cat` or `sed`."
+        )?;
+        writeln!(
+            f,
+            "- **write**: Only for new files or complete rewrites. \
+             Prefer `edit` for targeted changes."
+        )?;
+        writeln!(
+            f,
+            "- **edit**: Each `oldText` must match exactly and be \
+             unique. Multiple disjoint edits per call are fine. Edits \
+             apply against the original file, not sequentially. Keep \
+             `oldText` as short as possible while still unique."
+        )?;
+        writeln!(
+            f,
+            "- **bash**: Use for everything else — shell pipelines, \
+             file ops with flags, `grep`, `sort`, `jq`, `js`, etc."
+        )?;
+        writeln!(
+            f,
+            "- **memory**: Save important decisions and context \
+             with `write_memory` so they survive across sessions."
+        )?;
+
+        Ok(())
+    }
+}
+
 /// Manages projects for a specific user on disk.
 ///
 /// Layout:
@@ -673,5 +802,172 @@ mod tests {
         let path = dir.child("not-a-dir").path().to_path_buf();
         let files = list_files_dir(&path);
         assert!(files.is_empty());
+    }
+
+    // -------------------------------------------------------------------
+    // ProjectInfo::Display
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn test_display_basic_fields() {
+        let info = ProjectInfo {
+            session_token: SessionToken::from(&safe("my-project")),
+            project: safe("my-project"),
+            prompt: None,
+            files: vec![],
+            memories: vec![],
+        };
+
+        let output = format!("{info}");
+
+        // Opening role announcement.
+        assert!(output.contains("project \"my-project\""));
+        assert!(
+            output.contains("reading files, executing commands"),
+            "should include role description"
+        );
+
+        // Session section.
+        assert!(output.contains("## Session"));
+        assert!(output.contains("**Project:** my-project"));
+        assert!(output.contains("**Session token:"));
+
+        // Sandbox section — tinysandbox prompt chunks included.
+        assert!(output.contains("## Sandbox"));
+        assert!(
+            output.contains("minimal Linux-like sandbox"),
+            "should include OVERVIEW chunk"
+        );
+        assert!(
+            output.contains("bash-compatible shell"),
+            "should include SHELL chunk"
+        );
+        assert!(
+            output.contains("Available commands"),
+            "should include BUILTINS chunk"
+        );
+        assert!(
+            output.contains("do not carry over"),
+            "SESSION_EPHEMERAL should explain ephemeral sessions"
+        );
+
+        // Commands section with tool summaries.
+        assert!(output.contains("## Commands"));
+        assert!(output.contains("`read(path"));
+        assert!(output.contains("`write(path"));
+        assert!(output.contains("`edit(path"));
+        assert!(output.contains("`bash(command"));
+        assert!(output.contains("`write_memory(name"));
+        assert!(output.contains("`read_memory(name"));
+        assert!(output.contains("`list_memories()"));
+
+        // Guidelines section.
+        assert!(output.contains("## Guidelines"));
+        assert!(output.contains("**read**:"));
+        assert!(output.contains("**write**:"));
+        assert!(output.contains("**edit**:"));
+        assert!(output.contains("**bash**:"));
+        assert!(output.contains("**memory**:"));
+
+        // No Files or Memories sections when empty.
+        assert!(!output.contains("## Files"), "no files section when empty");
+        assert!(
+            !output.contains("## Memories"),
+            "no memories section when empty"
+        );
+
+        // No Project prompt section when absent.
+        assert!(
+            !output.contains("## Project prompt"),
+            "no prompt section when empty"
+        );
+    }
+
+    #[test]
+    fn test_display_with_prompt() {
+        let info = ProjectInfo {
+            session_token: SessionToken::from(&safe("guided")),
+            project: safe("guided"),
+            prompt: Some("Be helpful.\nFocus on correctness.\n".into()),
+            files: vec![],
+            memories: vec![],
+        };
+
+        let output = format!("{info}");
+        assert!(output.contains("## Project prompt"));
+        assert!(output.contains("Be helpful."));
+        assert!(output.contains("Focus on correctness."));
+    }
+
+    #[test]
+    fn test_display_with_files() {
+        let info = ProjectInfo {
+            session_token: SessionToken::from(&safe("filed")),
+            project: safe("filed"),
+            prompt: None,
+            files: vec!["/files/README.md".into(), "/files/todo.md".into()],
+            memories: vec![],
+        };
+
+        let output = format!("{info}");
+        assert!(output.contains("## Files"));
+        assert!(output.contains("- /files/README.md"));
+        assert!(output.contains("- /files/todo.md"));
+    }
+
+    #[test]
+    fn test_display_with_memories() {
+        let info = ProjectInfo {
+            session_token: SessionToken::from(&safe("mem-test")),
+            project: safe("mem-test"),
+            prompt: None,
+            files: vec![],
+            memories: vec![
+                MemoryInfo {
+                    name: safe("auth-decision"),
+                    description: "OAuth2 with PKCE".into(),
+                },
+                MemoryInfo {
+                    name: safe("api-design"),
+                    description: "RESTful API design".into(),
+                },
+            ],
+        };
+
+        let output = format!("{info}");
+        assert!(output.contains("## Memories"));
+        assert!(output.contains("- **auth-decision**: OAuth2 with PKCE"));
+        assert!(output.contains("- **api-design**: RESTful API design"));
+    }
+
+    #[test]
+    fn test_display_all_fields() {
+        let info = ProjectInfo {
+            session_token: SessionToken::from(&safe("full-test")),
+            project: safe("full-test"),
+            prompt: Some("Write clean code.\n".into()),
+            files: vec!["/files/main.rs".into()],
+            memories: vec![MemoryInfo {
+                name: safe("decision"),
+                description: "Key design choice".into(),
+            }],
+        };
+
+        let output = format!("{info}");
+
+        // All sections present.
+        assert!(output.contains("## Session"));
+        assert!(output.contains("## Sandbox"));
+        assert!(output.contains("## Project prompt"));
+        assert!(output.contains("## Files"));
+        assert!(output.contains("## Memories"));
+        assert!(output.contains("## Commands"));
+        assert!(output.contains("## Guidelines"));
+
+        // Values included.
+        assert!(output.contains("project \"full-test\""));
+        assert!(output.contains("Write clean code."));
+        assert!(output.contains("- /files/main.rs"));
+        assert!(output.contains("- **decision**: Key design choice"));
     }
 }
