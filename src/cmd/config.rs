@@ -52,10 +52,6 @@ impl Config {
     ///
     /// Returns default config if the file doesn't exist. Errors on
     /// parse failures or I/O errors (other than missing file).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn load(state_dir: &Path) -> Result<Self> {
         let config_path = state_dir.join("config.toml");
 
@@ -76,6 +72,16 @@ impl Config {
                 "failed to read config file '{}': {e}",
                 config_path.display()
             ),
+        }
+    }
+
+    /// Merge CLI overrides into this config.
+    ///
+    /// Only overrides that are `Some` are applied. Call after loading from
+    /// file so that CLI values take precedence.
+    pub fn apply_cli_overrides(&mut self, listen: Option<&str>) {
+        if let Some(listen) = listen {
+            self.listen = listen.to_string();
         }
     }
 
@@ -235,5 +241,18 @@ mod tests {
         let written =
             std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
         assert_eq!(written, DEFAULT_CONFIG_TOML);
+    }
+
+    #[test]
+    fn test_config_apply_cli_overrides() {
+        let mut config = Config::default();
+        assert_eq!(config.listen, "127.0.0.1:9876");
+
+        config.apply_cli_overrides(Some("0.0.0.0:8080"));
+        assert_eq!(config.listen, "0.0.0.0:8080");
+
+        // None should leave value unchanged
+        config.apply_cli_overrides(None);
+        assert_eq!(config.listen, "0.0.0.0:8080");
     }
 }

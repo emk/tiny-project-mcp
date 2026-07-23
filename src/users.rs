@@ -162,10 +162,6 @@ impl UserManager {
     ///
     /// Returns `Ok(true)` if the password matches, `Ok(false)` if the user
     /// doesn't exist or the password doesn't match.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn verify_user(&self, name: &SafeName, password: &str) -> Result<bool> {
         let password_path = self.password_path(name);
 
