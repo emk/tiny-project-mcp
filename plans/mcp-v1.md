@@ -291,10 +291,9 @@ struct McpHandler {
 Methods annotated with `#[tool(description = "...")]`, collected via
 `#[tool_router(server_handler)]` (tools-only pattern — no resources).
 
-The struct and macros are wired up in `src/mcp/tools.rs`. Currently has
-handlers for `read`, `write`, `edit`, `bash`, `list_projects`, and
-`create_or_load_project`. Still need: `write_memory`, `read_memory`,
-`list_memories`.
+The struct and macros are wired up in `src/mcp/tools.rs`. Has handlers
+for `read`, `write`, `edit`, `bash`, `list_projects`, `create_or_load_project`,
+`write_memory`, `read_memory`, and `list_memories`.
 
 ---
 
@@ -335,7 +334,7 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 6. Implement `list_projects` tool  ✅ DONE
 7. Implement `bash` tool  ✅ DONE
 8. Implement `read`, `write`, `edit` tools  ✅ DONE
-9. Implement `write_memory`, `read_memory`, `list_memories` tools  ❌ NOT YET
+9. Implement `write_memory`, `read_memory`, `list_memories` tools  ✅ DONE
 10. Wire up `run_serve` in `src/cmd/serve.rs`  ❌ NOT YET (stub)
 11. Integration test  ❌ NOT YET
 

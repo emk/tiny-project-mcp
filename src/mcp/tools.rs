@@ -118,6 +118,35 @@ pub struct BashParams {
     pub timeout: Option<u64>,
 }
 
+/// Parameters for the `write_memory` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct WriteMemoryParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+    /// Memory name (used as the filename).
+    pub name: String,
+    /// One-line description shown to the model on session start.
+    pub description: String,
+    /// Markdown body (the memory content).
+    pub body: String,
+}
+
+/// Parameters for the `read_memory` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct ReadMemoryParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+    /// Memory name.
+    pub name: String,
+}
+
+/// Parameters for the `list_memories` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct ListMemoriesParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+}
+
 impl McpHandler {
     /// Extract the authenticated user from HTTP request extensions.
     pub fn get_user(
@@ -303,6 +332,77 @@ impl McpHandler {
             Err(result.to_string())
         } else {
             Ok(result.to_string())
+        }
+    }
+
+    // -------------------------------------------------------------------
+    // Memory tools (session token required)
+    // -------------------------------------------------------------------
+
+    /// Create or update a memory.
+    #[tool(
+        description = "Create or update a memory. Memories are Markdown files with YAML front-matter stored under /memories/{name}.md."
+    )]
+    fn write_memory(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<WriteMemoryParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let memory_name = SafeName::new(&params.name)
+            .map_err(|e| format!("[Invalid memory name: {e}]"))?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let mem = pm.memory_manager(&project);
+        mem.write_memory(&memory_name, &params.description, &params.body)
+            .bracket_error()?;
+        Ok(format!("Successfully wrote memory '{memory_name}'."))
+    }
+
+    /// Read a single memory by name.
+    #[tool(
+        description = "Read a single memory by name. Returns the raw memory body."
+    )]
+    fn read_memory(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<ReadMemoryParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let memory_name = SafeName::new(&params.name)
+            .map_err(|e| format!("[Invalid memory name: {e}]"))?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let mem = pm.memory_manager(&project);
+        let memory = mem.read_memory(&memory_name).bracket_error()?;
+        Ok(memory.body)
+    }
+
+    /// List all memories with their names and descriptions.
+    #[tool(
+        description = "List all memories with their names and descriptions, one per line."
+    )]
+    fn list_memories(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<ListMemoriesParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let mem = pm.memory_manager(&project);
+        let memories = mem.list_memories();
+        if memories.is_empty() {
+            Ok(String::new())
+        } else {
+            Ok(memories
+                .iter()
+                .map(|m| m.summary_text())
+                .collect::<Vec<_>>()
+                .join("\n"))
         }
     }
 }

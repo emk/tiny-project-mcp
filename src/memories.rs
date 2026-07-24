@@ -31,6 +31,13 @@ pub struct MemoryInfo {
     pub description: String,
 }
 
+impl MemoryInfo {
+    /// Return a one-line summary: `- {name}: {description}`
+    pub fn summary_text(&self) -> String {
+        format!("- {}: {}", self.name, self.description)
+    }
+}
+
 /// YAML front-matter stored inside each memory file.
 ///
 /// We deliberately omit `name` — it's redundant with the filename.
@@ -167,10 +174,6 @@ impl MemoryManager {
     /// Read a single memory by name.
     ///
     /// Returns an error if the file doesn't exist or can't be parsed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn read_memory(&self, name: &SafeName) -> Result<Memory> {
         let path = self.memory_path(name);
         parse_memory_file(&path).ok_or_else(|| {
@@ -183,10 +186,6 @@ impl MemoryManager {
     /// Creates the `memories/` directory if it doesn't exist.
     /// Uses `serde_saphyr` to serialize the front-matter, so the
     /// `description` field is properly escaped.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn write_memory(
         &self,
         name: &SafeName,

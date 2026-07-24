@@ -87,7 +87,7 @@ impl std::fmt::Display for ProjectInfo {
             writeln!(f, "## Memories")?;
             writeln!(f)?;
             for mem in &self.memories {
-                writeln!(f, "- **{}**: {}", mem.name, mem.description)?;
+                writeln!(f, "{}", mem.summary_text())?;
             }
             writeln!(f)?;
         }
@@ -916,8 +916,8 @@ mod tests {
 
         let output = format!("{info}");
         assert!(output.contains("## Memories"));
-        assert!(output.contains("- **auth-decision**: OAuth2 with PKCE"));
-        assert!(output.contains("- **api-design**: RESTful API design"));
+        assert!(output.contains("- auth-decision: OAuth2 with PKCE"));
+        assert!(output.contains("- api-design: RESTful API design"));
     }
 
     #[test]
@@ -948,6 +948,6 @@ mod tests {
         assert!(output.contains("project \"full-test\""));
         assert!(output.contains("Write clean code."));
         assert!(output.contains("- /files/main.rs"));
-        assert!(output.contains("- **decision**: Key design choice"));
+        assert!(output.contains("- decision: Key design choice"));
     }
 }
