@@ -104,6 +104,9 @@ async fn run_list(manager: &UserManager) -> Result<()> {
 fn print_bearer_token(name: &SafeName, password: &str) {
     let payload = format!("{name}:{password}");
     let encoded = base64::engine::general_purpose::STANDARD.encode(payload);
-    println!("Bearer token: {encoded}");
-    println!("Save this — it won't be shown again.");
+    println!("Bearer token:");
+    println!("  {encoded}");
+    println!();
+    println!("  → Set your client's auth mode to \"Bearer\" and paste this token.");
+    println!("  → Save this token now — it won't be shown again.");
 }

@@ -7,6 +7,22 @@ use serde::{Deserialize, Serialize};
 
 use crate::prelude::*;
 
+/// Extract the port number from a listen address like "127.0.0.1:9876",
+/// "[::1]:9876", or "localhost:9876".
+fn port_from_listen(listen: &str) -> Result<u16> {
+    // Try full SocketAddr parse first (covers all IP-address forms).
+    if let Ok(addr) = listen.parse::<std::net::SocketAddr>() {
+        return Ok(addr.port());
+    }
+    // Fallback for hostname:port forms.
+    let (_host, port_str) = listen.rsplit_once(':').ok_or_else(|| {
+        miette!("could not extract port from listen address '{listen}'")
+    })?;
+    port_str
+        .parse()
+        .map_err(|_| miette!("port '{port_str}' is not a valid number"))
+}
+
 /// Default configuration template, used as the source of truth for defaults
 /// and written verbatim by `config init` (comments and all).
 ///
@@ -128,6 +144,52 @@ impl Config {
         }
     }
 
+    /// Return server URLs that clients can use to reach the MCP endpoint.
+    ///
+    /// Combines the port from `listen` with each hostname in
+    /// `allowed_hostnames`. When `allowed_hostnames` is empty (every host
+    /// allowed), returns a single entry using a placeholder hostname.
+    pub fn server_urls(&self) -> Result<Vec<String>> {
+        let port = port_from_listen(&self.listen)?;
+
+        if self.allowed_hostnames.is_empty() {
+            // No host restriction — show a generic placeholder.
+            return Ok(vec![format!("http://<your-hostname>:{port}/mcp")]);
+        }
+
+        let mut urls = Vec::with_capacity(self.allowed_hostnames.len());
+        for hostname in &self.allowed_hostnames {
+            urls.push(format!("http://{hostname}:{port}/mcp"));
+        }
+        urls.sort();
+        urls.dedup();
+        Ok(urls)
+    }
+
+    /// Return human-readable lines describing the CORS configuration.
+    ///
+    /// Each returned string is a bullet-point description of a single origin
+    /// or a special-mode note.
+    pub fn cors_summary_lines(&self) -> Vec<String> {
+        if self.allowed_origins.is_empty() {
+            return vec![
+                "(disabled — no browser CORS headers will be sent)".to_string(),
+            ];
+        }
+
+        if self.allowed_origins.iter().any(|o| o == "*") {
+            return vec!["* (all origins allowed)".to_string()];
+        }
+
+        let mut lines: Vec<String> = self
+            .allowed_origins
+            .iter()
+            .map(|o| format!("{o} (allowed)"))
+            .collect();
+        lines.sort();
+        lines
+    }
+
     /// Build a [`CorsLayer`] from the configured origins.
     ///
     /// Returns `None` when `allowed_origins` is empty — no CORS headers
@@ -174,6 +236,33 @@ impl Config {
         )
     }
 
+    /// Print server URLs and CORS summary to stdout.
+    pub fn print_connection_info(&self) -> Result<()> {
+        let urls = self.server_urls()?;
+        let cors = self.cors_summary_lines();
+
+        println!("Your MCP endpoint:");
+        for url in &urls {
+            println!("  {url}");
+        }
+        println!(
+            "  → Paste this URL into your agent or tool's MCP server config."
+        );
+        println!();
+        println!("Web UI access (CORS):");
+        for line in &cors {
+            println!("  {line}");
+        }
+        println!(
+            "  → If you're using a browser-based UI, add its address here."
+        );
+        println!("    (Not needed for CLI-based agents like pi.)");
+        println!();
+        println!("Edit the config file to adjust any of these.");
+
+        Ok(())
+    }
+
     /// Write default config to `{state_dir}/config.toml`.
     ///
     /// Writes [`DEFAULT_CONFIG_TOML`] verbatim (comments and all) so that
@@ -211,6 +300,8 @@ pub struct ConfigOpts {
 enum ConfigCommand {
     /// Create default config.toml
     Init(InitOpts),
+    /// Show URLs for connecting to the MCP server and CORS config
+    Urls(UrlsOpts),
 }
 
 #[derive(Args)]
@@ -220,10 +311,18 @@ struct InitOpts {
     state_dir: Option<String>,
 }
 
+#[derive(Args)]
+struct UrlsOpts {
+    /// State directory path
+    #[arg(long, default_value = None)]
+    state_dir: Option<String>,
+}
+
 #[instrument(level = "debug", name = "config", skip_all)]
 pub async fn run_config(opts: ConfigOpts) -> Result<()> {
     match opts.command {
         ConfigCommand::Init(opts) => run_init(opts).await,
+        ConfigCommand::Urls(opts) => run_urls(opts).await,
     }
 }
 
@@ -241,6 +340,26 @@ async fn run_init(opts: InitOpts) -> Result<()> {
 
     let config_path = state_dir.join("config.toml");
     println!("Created default config at {}", config_path.display());
+    println!();
+
+    let config = Config::load(&state_dir)?;
+    config.print_connection_info()?;
+
+    Ok(())
+}
+
+#[instrument(
+    level = "debug",
+    name = "config urls",
+    skip_all,
+    fields(state_dir)
+)]
+async fn run_urls(opts: UrlsOpts) -> Result<()> {
+    let state_dir = super::resolve_state_dir(opts.state_dir)?;
+    debug!(?state_dir, "printing connection URLs");
+
+    let config = Config::load(&state_dir)?;
+    config.print_connection_info()?;
 
     Ok(())
 }

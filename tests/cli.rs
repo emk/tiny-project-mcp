@@ -63,16 +63,23 @@ fn run_cli(args: &[&str]) {
 ///
 /// Expected format:
 /// ```text
-/// Bearer token: <base64>
-/// Save this — it won't be shown again.
+/// Bearer token:
+///   <base64>
+///
+///   → Set your client's auth mode to "Bearer" and paste this token.
+///   → Save this token now — it won't be shown again.
 /// ```
 fn parse_bearer_token(stdout: &str) -> String {
-    for line in stdout.lines() {
-        if let Some(token) = line.strip_prefix("Bearer token: ") {
-            return token.trim().to_string();
+    let lines: Vec<&str> = stdout.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        if *line == "Bearer token:" {
+            // Token is on the next line, indented with two spaces.
+            if let Some(token_line) = lines.get(i + 1) {
+                return token_line.trim().to_string();
+            }
         }
     }
-    panic!("could not find 'Bearer token: ...' in stdout:\n{stdout}");
+    panic!("could not find 'Bearer token:' followed by token in stdout:\n{stdout}");
 }
 
 /// Build custom HTTP headers for the rmcp transport (Bearer auth).

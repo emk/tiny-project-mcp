@@ -92,6 +92,20 @@ impl std::fmt::Display for ProjectInfo {
             writeln!(f)?;
         }
 
+        // VFS layout.
+
+        writeln!(f, "Persistent VFS")?;
+        writeln!(f)?;
+        writeln!(f, "/AGENTS.md (optional)")?;
+        writeln!(f, "/files/* (project reference files)")?;
+        writeln!(
+            f,
+            "/memories/{{name}}.md (raw memory files, create using write_memory)"
+        )?;
+        writeln!(f, "/bin (read-only tools)")?;
+        writeln!(f, "/* (work directory)")?;
+        writeln!(f)?;
+
         // One-line tool summaries — full parameter docs live in the MCP
         // schema, but a terse reminder helps the model select tools.
         writeln!(f, "## Commands")?;
@@ -134,7 +148,8 @@ impl std::fmt::Display for ProjectInfo {
             "- **edit**: Each `oldText` must match exactly and be \
              unique. Multiple disjoint edits per call are fine. Edits \
              apply against the original file, not sequentially. Keep \
-             `oldText` as short as possible while still unique."
+             `oldText` as short as possible while still unique. Edits
+             succeed or fail atomically."
         )?;
         writeln!(
             f,
@@ -144,7 +159,8 @@ impl std::fmt::Display for ProjectInfo {
         writeln!(
             f,
             "- **memory**: Save important decisions and context \
-             with `write_memory` so they survive across sessions."
+             with `write_memory` so they survive across sessions. \
+             You can edit or delete memories with bash."
         )?;
 
         Ok(())

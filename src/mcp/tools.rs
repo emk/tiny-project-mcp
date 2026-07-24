@@ -19,7 +19,7 @@ use rmcp::{
     handler::server::{
         router::tool::ToolRouter, tool::Extension, wrapper::Parameters,
     },
-    model::{ServerCapabilities, ServerInfo},
+    model::{Implementation, ServerCapabilities, ServerInfo},
     schemars, tool, tool_handler, tool_router,
 };
 
@@ -428,15 +428,20 @@ impl ServerHandler for McpHandler {
                 .enable_tools()
                 .build(),
         )
+        .with_server_info(
+            Implementation::new("tinysandbox-projects", env!("CARGO_PKG_VERSION"))
+                .with_title("Tinysandbox Projects"),
+        )
         .with_instructions(
             // pi-agent style tool usage instructions
             concat!(
                 "Project sandbox environment.\n",
-                "Available tools: read, write, edit, bash, ",
-                "create_or_load_project, list_projects, ",
+                "Available tools: list_projects, create_or_load_project,",
+                "read, write, edit, bash,",
                 "write_memory, read_memory, list_memories.\n",
                 "Use create_or_load_project to open a project and get a session token.\n",
-                "Pass the session_token to all subsequent tool calls."
+                "Pass the session_token to all subsequent tool calls.\n",
+                "All file paths passed to read/write/edit begin with \"/\".\n",
             )
         )
     }
