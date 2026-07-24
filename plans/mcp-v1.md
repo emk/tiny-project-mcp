@@ -162,7 +162,7 @@ No session token needed. Just auth user + state_dir.
 | Extract authenticated user | `Extension<Parts>` → `parts.extensions::<UserInfo>` | `rmcp::handler::server::tool::Extension` |
 | Build ProjectManager | `ProjectManager::new(state_dir, username)`  ✅ DONE | `src/projects.rs:52` |
 | List projects | `mgr.list_projects()` → `Result<Vec<SafeName>>`  ✅ DONE | `src/projects.rs:118` |
-| Format output | One `{name}` per line | ❌ NOT YET |
+| Format output | One `{name}` per line | ✅ DONE |
 
 ### create_or_load_project
 
@@ -175,7 +175,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Create or load | `mgr.create_or_load_project(&project)` → `ProjectInfo`  ✅ DONE | `src/projects.rs:180` |
 | Generate session token | `SessionToken::from(&project)`  ✅ DONE | `src/session_tokens.rs:22` |
-| Format output | Text block: token, prompt, files, memories | ❌ NOT YET — `ProjectInfo::Display` impl exists with full format including tool guidance, sandbox prompts, and usage guidelines |
+| Format output | Text block: token, prompt, files, memories | ✅ DONE — `ProjectInfo::Display` impl in `src/projects.rs` |
 
 `ProjectInfo` fields (from `src/projects.rs:17`):
 - `session_token: SessionToken`
@@ -242,7 +242,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Build MemoryManager | `mgr.memory_manager(&project)` → `MemoryManager`  ✅ DONE | `src/projects.rs:82` |
 | Write memory | `mem.write_memory(&name, &desc, &body)` → `Result<()>`  ✅ DONE | `src/memories.rs:186` |
-| Format output | Confirmation text or `"[{error}]"` | ❌ NOT YET |
+| Format output | Confirmation text or `"[{error}]"` | ✅ DONE |
 
 ### read_memory
 
@@ -253,7 +253,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Build MemoryManager | `mgr.memory_manager(&project)`  ✅ DONE | `src/projects.rs:82` |
 | Read memory | `mem.read_memory(&name)` → `Result<Memory>`  ✅ DONE | `src/memories.rs:170` |
-| Format output | Description + body as text block | ❌ NOT YET |
+| Format output | Description + body as text block | ✅ DONE |
 
 ### list_memories
 
@@ -263,7 +263,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Build MemoryManager | `mgr.memory_manager(&project)`  ✅ DONE | `src/projects.rs:82` |
 | List memories | `mem.list_memories()` → `Vec<MemoryInfo>`  ✅ DONE | `src/memories.rs:89` |
-| Format output | One `{name}: {description}` per line | ❌ NOT YET |
+| Format output | One `{name}: {description}` per line | ✅ DONE |
 
 ---
 
@@ -335,7 +335,7 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 7. Implement `bash` tool  ✅ DONE
 8. Implement `read`, `write`, `edit` tools  ✅ DONE
 9. Implement `write_memory`, `read_memory`, `list_memories` tools  ✅ DONE
-10. Wire up `run_serve` in `src/cmd/serve.rs`  ❌ NOT YET (stub)
+10. Wire up `run_serve` in `src/cmd/serve.rs`  🔄 IN PROGRESS
 11. Integration test  ❌ NOT YET
 
 ---
@@ -375,8 +375,8 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 | Location | What's tested | Status |
 |----------|---------------|--------|
 | `src/projects.rs` `#[cfg(test)]` | `ProjectInfo::Display` (complex formatting for `create_or_load_project`) | ✅ DONE (multiple `test_display_*` tests) |
-| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic | ❌ NOT YET |
-| | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. | ❌ NOT YET |
+| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic | ❌ NOT YET — low priority, tools.rs is thin wiring |
+| | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. | ❌ NOT YET — low priority |
 | `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid credentials, missing header, wrong password, invalid base64 (via `axum::test::TestServer`). | ✅ DONE (5 tests) |
 | | Config loading — file parsing, CLI overrides, missing file defaults. | ✅ DONE (in `src/cmd/config.rs`, 9 tests) |
 | `tests/cli.rs` | Binary life cycle — server boots, responds to HTTP, one full session flow, auth failure. | ❌ NOT YET |

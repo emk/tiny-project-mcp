@@ -1,6 +1,6 @@
 //! Commonly-used imports and re-exports.
 
-pub use miette::Result;
-pub use tracing::{debug, instrument, trace, warn};
+pub use miette::{Result, miette};
+pub use tracing::{debug, info, instrument, trace, warn};
 
 pub use crate::{safe_names::SafeName, session_tokens::SessionToken};

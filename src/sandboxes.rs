@@ -46,17 +46,15 @@ impl Sandbox {
 
         // Ensure directory exists so we can canonicalize.
         std::fs::create_dir_all(&root).map_err(|e| {
-            miette::miette!("failed to create sandbox root directory: {e}")
+            miette!("failed to create sandbox root directory: {e}")
         })?;
 
-        let root = root.canonicalize().map_err(|e| {
-            miette::miette!("failed to canonicalize sandbox root: {e}")
-        })?;
+        let root = root
+            .canonicalize()
+            .map_err(|e| miette!("failed to canonicalize sandbox root: {e}"))?;
 
-        let vfs =
-            DirectoryVfs::new(&root, VfsQuota::unlimited()).map_err(|e| {
-                miette::miette!("failed to create sandbox VFS: {e}")
-            })?;
+        let vfs = DirectoryVfs::new(&root, VfsQuota::unlimited())
+            .map_err(|e| miette!("failed to create sandbox VFS: {e}"))?;
 
         let inner = TinySandbox::builder()
             .vfs(vfs)

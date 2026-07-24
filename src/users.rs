@@ -67,13 +67,11 @@ impl UserManager {
 
         let hash = hash_password(password)?;
 
-        fs::create_dir_all(&user_dir).map_err(|e| {
-            miette::miette!("failed to create user directory: {e}")
-        })?;
+        fs::create_dir_all(&user_dir)
+            .map_err(|e| miette!("failed to create user directory: {e}"))?;
 
-        fs::write(&password_path, &hash).map_err(|e| {
-            miette::miette!("failed to write password file: {e}")
-        })?;
+        fs::write(&password_path, &hash)
+            .map_err(|e| miette!("failed to write password file: {e}"))?;
 
         Ok(())
     }
@@ -95,9 +93,8 @@ impl UserManager {
 
         let hash = hash_password(new_password)?;
 
-        fs::write(&password_path, &hash).map_err(|e| {
-            miette::miette!("failed to write password file: {e}")
-        })?;
+        fs::write(&password_path, &hash)
+            .map_err(|e| miette!("failed to write password file: {e}"))?;
 
         Ok(())
     }
@@ -116,14 +113,12 @@ impl UserManager {
 
         let mut users = Vec::new();
 
-        let entries = fs::read_dir(&users_dir).map_err(|e| {
-            miette::miette!("failed to read users directory: {e}")
-        })?;
+        let entries = fs::read_dir(&users_dir)
+            .map_err(|e| miette!("failed to read users directory: {e}"))?;
 
         for entry in entries {
-            let entry = entry.map_err(|e| {
-                miette::miette!("failed to read directory entry: {e}")
-            })?;
+            let entry = entry
+                .map_err(|e| miette!("failed to read directory entry: {e}"))?;
             let path = entry.path();
 
             // Skip non-directory entries (files, symlinks, etc.)
@@ -134,7 +129,7 @@ impl UserManager {
             // Get the directory name; error if not valid UTF-8
             let name_str =
                 path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-                    miette::miette!(
+                    miette!(
                         "non-UTF-8 filename in users directory: {}",
                         path.display()
                     )
@@ -171,14 +166,12 @@ impl UserManager {
                 return Ok(false);
             }
             Err(e) => {
-                return Err(miette::miette!(
-                    "failed to read password file: {e}"
-                ));
+                return Err(miette!("failed to read password file: {e}"));
             }
         };
 
         let parsed = PasswordHash::new(stored.trim())
-            .map_err(|e| miette::miette!("invalid password hash: {e}"))?;
+            .map_err(|e| miette!("invalid password hash: {e}"))?;
 
         let valid = parsed
             .verify_password(&[&Argon2::default()], password.as_bytes())
@@ -193,7 +186,7 @@ fn hash_password(password: &str) -> Result<String> {
     let salt = SaltString::generate(&mut OsRng);
     let hash = Argon2::default()
         .hash_password(password.as_bytes(), &salt)
-        .map_err(|e| miette::miette!("failed to hash password: {e}"))?;
+        .map_err(|e| miette!("failed to hash password: {e}"))?;
     Ok(hash.to_string())
 }
 

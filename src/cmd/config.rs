@@ -58,7 +58,7 @@ impl Config {
         match std::fs::read_to_string(&config_path) {
             Ok(content) => {
                 let config = toml::from_str(&content).map_err(|e| {
-                    miette::miette!(
+                    miette!(
                         "failed to parse config file '{}': {e}",
                         config_path.display()
                     )
@@ -94,14 +94,14 @@ impl Config {
         let config_path = state_dir.join("config.toml");
 
         std::fs::create_dir_all(state_dir).map_err(|e| {
-            miette::miette!(
+            miette!(
                 "failed to create state directory '{}': {e}",
                 state_dir.display()
             )
         })?;
 
         std::fs::write(&config_path, DEFAULT_CONFIG_TOML).map_err(|e| {
-            miette::miette!(
+            miette!(
                 "failed to write config file '{}': {e}",
                 config_path.display()
             )

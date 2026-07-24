@@ -99,7 +99,7 @@ async fn run_list(manager: &UserManager) -> Result<()> {
 /// rejecting empty input.
 fn read_password(prompt: &str) -> Result<String> {
     let password = rpassword::prompt_password(prompt)
-        .map_err(|e| miette::miette!("failed to read password: {e}"))?;
+        .map_err(|e| miette!("failed to read password: {e}"))?;
     let trimmed = password.trim().to_string();
 
     if trimmed.is_empty() {

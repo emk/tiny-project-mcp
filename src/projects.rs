@@ -241,9 +241,8 @@ impl ProjectManager {
             miette::bail!("project '{project}' already exists");
         }
 
-        fs::create_dir_all(&project_dir).map_err(|e| {
-            miette::miette!("failed to create project directory: {e}")
-        })?;
+        fs::create_dir_all(&project_dir)
+            .map_err(|e| miette!("failed to create project directory: {e}"))?;
 
         Ok(())
     }
@@ -262,14 +261,12 @@ impl ProjectManager {
 
         let mut projects = Vec::new();
 
-        let entries = fs::read_dir(&projects_dir).map_err(|e| {
-            miette::miette!("failed to read projects directory: {e}")
-        })?;
+        let entries = fs::read_dir(&projects_dir)
+            .map_err(|e| miette!("failed to read projects directory: {e}"))?;
 
         for entry in entries {
-            let entry = entry.map_err(|e| {
-                miette::miette!("failed to read directory entry: {e}")
-            })?;
+            let entry = entry
+                .map_err(|e| miette!("failed to read directory entry: {e}"))?;
             let path = entry.path();
 
             // Skip non-directory entries
@@ -279,7 +276,7 @@ impl ProjectManager {
 
             let name_str =
                 path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
-                    miette::miette!(
+                    miette!(
                         "non-UTF-8 filename in projects directory: {}",
                         path.display()
                     )
@@ -320,13 +317,13 @@ impl ProjectManager {
         // Ensure the project directory exists.
         if !project_dir.is_dir() {
             fs::create_dir_all(&project_dir).map_err(|e| {
-                miette::miette!("failed to create project directory: {e}")
+                miette!("failed to create project directory: {e}")
             })?;
         }
 
         // Read AGENTS.md if present.
         let prompt = read_optional(&project_dir.join("AGENTS.md"))
-            .map_err(|e| miette::miette!("failed to read AGENTS.md: {e}"))?;
+            .map_err(|e| miette!("failed to read AGENTS.md: {e}"))?;
 
         // List files under /files/.
         let files = list_files_dir(&project_dir.join("files"));

@@ -15,8 +15,12 @@
 use std::sync::Arc;
 
 use rmcp::{
-    handler::server::{tool::Extension, wrapper::Parameters},
-    schemars, tool, tool_router,
+    ServerHandler,
+    handler::server::{
+        router::tool::ToolRouter, tool::Extension, wrapper::Parameters,
+    },
+    model::{ServerCapabilities, ServerInfo},
+    schemars, tool, tool_handler, tool_router,
 };
 
 use crate::{
@@ -48,6 +52,16 @@ impl<T, E: std::fmt::Display> BracketError<T> for Result<T, E> {
 #[derive(Clone)]
 pub struct McpHandler {
     pub state: Arc<AppState>,
+    pub(crate) tool_router: ToolRouter<Self>,
+}
+
+impl McpHandler {
+    pub fn new(state: Arc<AppState>) -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+            state,
+        }
+    }
 }
 
 /// Parameters for the `create_or_load_project` tool.
@@ -183,7 +197,6 @@ impl McpHandler {
 
 #[tool_router]
 impl McpHandler {
-
     // -------------------------------------------------------------------
     // Project management tools (no session token required)
     // -------------------------------------------------------------------
@@ -404,5 +417,27 @@ impl McpHandler {
                 .collect::<Vec<_>>()
                 .join("\n"))
         }
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for McpHandler {
+    fn get_info(&self) -> ServerInfo {
+        ServerInfo::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .build(),
+        )
+        .with_instructions(
+            // pi-agent style tool usage instructions
+            concat!(
+                "Project sandbox environment.\n",
+                "Available tools: read, write, edit, bash, ",
+                "create_or_load_project, list_projects, ",
+                "write_memory, read_memory, list_memories.\n",
+                "Use create_or_load_project to open a project and get a session token.\n",
+                "Pass the session_token to all subsequent tool calls."
+            )
+        )
     }
 }

@@ -177,7 +177,7 @@ impl MemoryManager {
     pub fn read_memory(&self, name: &SafeName) -> Result<Memory> {
         let path = self.memory_path(name);
         parse_memory_file(&path).ok_or_else(|| {
-            miette::miette!("memory '{name}' not found or could not be parsed")
+            miette!("memory '{name}' not found or could not be parsed")
         })
     }
 
@@ -193,23 +193,21 @@ impl MemoryManager {
         body: &str,
     ) -> Result<()> {
         // Ensure the memories directory exists
-        fs::create_dir_all(&self.memories_dir).map_err(|e| {
-            miette::miette!("failed to create memories directory: {e}")
-        })?;
+        fs::create_dir_all(&self.memories_dir)
+            .map_err(|e| miette!("failed to create memories directory: {e}"))?;
 
         // Serialize front-matter via serde_saphyr
         let fm = MemoryFrontMatter {
             description: description.to_string(),
         };
         let yaml = serde_saphyr::to_string(&fm).map_err(|e| {
-            miette::miette!("failed to serialize memory front-matter: {e}")
+            miette!("failed to serialize memory front-matter: {e}")
         })?;
 
         let content = format!("---\n{}---\n{}", yaml, body);
 
-        fs::write(self.memory_path(name), &content).map_err(|e| {
-            miette::miette!("failed to write memory '{name}': {e}")
-        })?;
+        fs::write(self.memory_path(name), &content)
+            .map_err(|e| miette!("failed to write memory '{name}': {e}"))?;
 
         Ok(())
     }

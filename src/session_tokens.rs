@@ -46,10 +46,10 @@ impl TryFrom<&SessionToken> for SafeName {
     fn try_from(token: &SessionToken) -> Result<SafeName> {
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(&token.0)
-            .map_err(|e| miette::miette!("invalid session token: {e}"))?;
+            .map_err(|e| miette!("invalid session token: {e}"))?;
 
         let decoded_str = String::from_utf8(decoded)
-            .map_err(|e| miette::miette!("invalid session token: {e}"))?;
+            .map_err(|e| miette!("invalid session token: {e}"))?;
 
         SafeName::new(decoded_str)
     }

@@ -22,7 +22,7 @@ pub fn resolve_state_dir(cli_path: Option<String>) -> Result<PathBuf> {
 
     // XDG data directory via dirs crate
     let base = dirs::data_dir().ok_or_else(|| {
-        miette::miette!(
+        miette!(
             "could not determine data directory; pass --state-dir explicitly"
         )
     })?;

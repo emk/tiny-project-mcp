@@ -394,7 +394,7 @@ impl FileManager {
             // We can use real paths in this error because this is called
             // internally by the server, and talks about real paths, not sandbox
             // paths.
-            miette::miette!(
+            miette!(
                 "failed to canonicalize project directory '{}': {e}",
                 project_dir.display()
             )

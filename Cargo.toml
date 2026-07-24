@@ -18,7 +18,7 @@ miette = { version = "7.6.0", features = ["fancy"] }
 # enable a feature so that we have argon2::password_hash::rand_core::OsRng
 # available to import.
 password-hash = { version = "0.5", features = ["getrandom"] }
-rmcp = "2.2.0"
+rmcp = { version = "2.2.0", features = ["transport-streamable-http-server"] }
 rpassword = "7.5.4"
 serde = { version = "1.0.228", features = ["derive"] }
 serde-saphyr = "0.0.29"
@@ -34,6 +34,10 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 [dev-dependencies]
 assert_cmd = "2.2.2"
 assert_fs = "1.1.4"
+reqwest = { version = "0.13.4", features = ["blocking"] }
+rexpect = "0.7.1"
+rmcp = { version = "2.2.0", features = ["transport-streamable-http-client-reqwest", "client"] }
+serde_json = "1.0.151"
 tempfile = "3.27.0"
 
 [lints.rust]
