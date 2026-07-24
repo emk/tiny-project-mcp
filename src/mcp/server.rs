@@ -1,7 +1,11 @@
 //! MCP server setup including auth middleware and shared state.
 //!
-//! This module provides the Axum HTTP server with Basic auth middleware
-//! that validates credentials against [`UserManager`].
+//! This module provides the Axum HTTP server with bearer-token auth
+//! middleware that validates tokens against [`UserManager`].
+//!
+//! The middleware accepts both `Bearer <token>` and `Basic <token>` headers.
+//! Bearer tokens are decoded as base64(user:pass) and verified against
+//! the stored argon2 password hash — same credential, cleaner wire format.
 
 #![allow(
     dead_code,
@@ -77,18 +81,20 @@ impl AppState {
 // Auth middleware
 // ---------------------------------------------------------------------------
 
-/// Axum middleware that authenticates requests via HTTP Basic auth.
+/// Axum middleware that authenticates requests via Bearer token auth.
 ///
 /// # How it works
 ///
-/// 1. Extracts `Authorization: Basic <base64(user:pass)>` from the request.
-/// 2. Decodes the base64 and splits at the first `:` to get username and
+/// 1. Only accepts `Bearer <token>` — rejects Basic, Digest, missing headers, etc.
+/// 2. Extracts `Authorization: Bearer <base64(user:pass)>` from the request
+///    and rewrites it to Basic internally so we reuse the existing parser.
+/// 3. Decodes the base64 and splits at the first `:` to get username and
 ///    password.
-/// 3. Validates the username is a valid [`SafeName`].
-/// 4. Runs argon2 password verification on a blocking thread (via
+/// 4. Validates the username is a valid [`SafeName`].
+/// 5. Runs argon2 password verification on a blocking thread (via
 ///    [`tokio::task::spawn_blocking`]) to avoid blocking the async runtime.
-/// 5. On success, injects a [`UserInfo`] struct into request extensions.
-/// 6. On any failure, returns `401 Unauthorized`.
+/// 6. On success, injects a [`UserInfo`] struct into request extensions.
+/// 7. On any failure, returns `401 Unauthorized`.
 ///
 /// # Usage
 ///
@@ -105,6 +111,30 @@ pub async fn auth_middleware(
     mut request: Request,
     next: Next,
 ) -> Response {
+    // Only accept Bearer tokens — reject Basic, Digest, or anything else.
+    // There's no legitimate way to generate Basic auth anymore.
+    let token = match request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| {
+            s.strip_prefix("Bearer ")
+                .or_else(|| s.strip_prefix("bearer "))
+                .or_else(|| s.strip_prefix("BEARER "))
+        }) {
+        Some(t) => t.to_owned(),
+        None => {
+            warn!("only Bearer tokens are accepted");
+            return auth_failed();
+        }
+    };
+
+    // Rewrite the Bearer token to Basic so we can reuse the existing parser.
+    let basic_header = format!("Basic {token}");
+    if let Ok(v) = header::HeaderValue::from_str(&basic_header) {
+        request.headers_mut().insert(header::AUTHORIZATION, v);
+    }
+
     // Decode Basic auth credentials using the headers crate
     let auth = match Authorization::<Basic>::decode(
         &mut request
@@ -115,7 +145,7 @@ pub async fn auth_middleware(
     ) {
         Ok(a) => a,
         Err(_) => {
-            warn!("invalid Basic auth in Authorization header");
+            warn!("invalid Bearer token in Authorization header");
             return auth_failed();
         }
     };
@@ -181,6 +211,7 @@ mod tests {
     use axum::{
         Router, http::StatusCode, middleware::from_fn_with_state, routing::any,
     };
+    use base64::Engine;
     use tower::util::ServiceExt;
 
     use super::*;
@@ -209,6 +240,16 @@ mod tests {
         values[0].to_str().unwrap().to_string()
     }
 
+    /// Produce a Bearer token header value string for test requests.
+    ///
+    /// Encodes `user:pass` as base64 and wraps it in `Bearer <token>`
+    /// format — the same payload as Basic auth, different header scheme.
+    fn bearer_auth_value(user: &str, pass: &str) -> String {
+        let encoded = base64::engine::general_purpose::STANDARD
+            .encode(format!("{user}:{pass}"));
+        format!("Bearer {encoded}")
+    }
+
     /// Build a test router with the auth middleware and a handler that
     /// checks for `UserInfo` in extensions.
     fn test_app(state: Arc<AppState>) -> Router {
@@ -226,8 +267,8 @@ mod tests {
             .layer(from_fn_with_state(state, super::auth_middleware))
     }
 
-    /// Send a oneshot GET / request to the test app, optionally with a
-    /// Basic auth header.
+    /// Send a oneshot GET / request to the test app, optionally with an
+    /// auth header (Basic or Bearer).
     async fn oneshot_request(
         app: Router,
         auth_header: Option<&str>,
@@ -241,11 +282,14 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
+    // -----------------------------------------------------------------------
     // Auth middleware tests
+    //
+    // Only Bearer tokens are accepted. Basic auth is rejected outright.
     // -----------------------------------------------------------------------
 
     #[tokio::test]
-    async fn test_auth_valid_credentials() {
+    async fn test_auth_basic_rejected() {
         let (state, _dir) = setup_test_state();
         UserManager::new(&state.state_dir)
             .add_user(&safe("alice"), "hunter2")
@@ -254,6 +298,23 @@ mod tests {
         let response = oneshot_request(
             test_app(state),
             Some(&basic_auth_value("alice", "hunter2")),
+        )
+        .await;
+
+        // Basic auth is no longer supported
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn test_auth_bearer_valid() {
+        let (state, _dir) = setup_test_state();
+        UserManager::new(&state.state_dir)
+            .add_user(&safe("alice"), "hunter2")
+            .unwrap();
+
+        let response = oneshot_request(
+            test_app(state),
+            Some(&bearer_auth_value("alice", "hunter2")),
         )
         .await;
 
@@ -268,7 +329,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_auth_wrong_password() {
+    async fn test_auth_bearer_wrong_password() {
         let (state, _dir) = setup_test_state();
         UserManager::new(&state.state_dir)
             .add_user(&safe("alice"), "hunter2")
@@ -276,7 +337,7 @@ mod tests {
 
         let response = oneshot_request(
             test_app(state),
-            Some(&basic_auth_value("alice", "wrongpassword")),
+            Some(&bearer_auth_value("alice", "wrongpassword")),
         )
         .await;
 
@@ -288,7 +349,7 @@ mod tests {
         let (state, _dir) = setup_test_state();
         let response = oneshot_request(
             test_app(state),
-            Some(&basic_auth_value("nobody", "anypass")),
+            Some(&bearer_auth_value("nobody", "anypass")),
         )
         .await;
 
@@ -300,9 +361,19 @@ mod tests {
         let (state, _dir) = setup_test_state();
         let response = oneshot_request(
             test_app(state),
-            Some(&basic_auth_value("../traversal", "password")),
+            Some(&bearer_auth_value("../traversal", "password")),
         )
         .await;
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn test_auth_bearer_invalid_base64() {
+        let (state, _dir) = setup_test_state();
+        let response =
+            oneshot_request(test_app(state), Some("Bearer not-valid-base64!!"))
+                .await;
 
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }

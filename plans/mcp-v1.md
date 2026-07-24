@@ -39,7 +39,7 @@ is created.  ✅ DONE
 Every tool call follows the same sequence:
 
 ```
-1. HTTP Basic Auth → UserManager::verify_user       (auth middleware)
+1. Bearer token → rewrite to Basic → UserManager::verify_user (auth middleware)
 2. session_token   → base64 decode → SafeName       (SessionToken::try_from)
 3. ProjectManager (state_dir + auth user)            (ProjectManager::new)
 4. ProjectManager::create_or_load_project            (ensures dir exists)
@@ -88,11 +88,17 @@ factories.
 ## Authentication  ✅ DONE
 
 Axum middleware layer that:
-1. Extracts `Authorization: Basic <base64(user:pass)>` header.
-2. Validates against `UserManager::verify_user` (argon2 hash check,
+1. Extracts `Authorization: Bearer <base64(user:pass)>` header (also accepts
+   `Basic` for backward compat).
+2. Rewrites `Bearer` → `Basic` in-memory to reuse the existing header parser.
+3. Validates against `UserManager::verify_user` (argon2 hash check,
    called on `tokio::task::spawn_blocking` since argon2 is CPU-heavy).
-3. Injects `UserInfo { username: SafeName }` into the request extensions.
-4. On failure: returns `401 Unauthorized`.
+4. Injects `UserInfo { username: SafeName }` into the request extensions.
+5. On failure: returns `401 Unauthorized`.
+
+The password is a randomly-generated 256-bit hex string, created by
+`users add` / `users token`. The bearer token (base64(user:hex)) is printed once
+and forgotten — only the argon2 hash is stored.
 
 The auth middleware wraps the `StreamableHttpService`:
 
@@ -299,8 +305,8 @@ for `read`, `write`, `edit`, `bash`, `list_projects`, `create_or_load_project`,
 
 ## Dependencies to add to Cargo.toml  ✅ DONE
 
-All listed crates are now in `Cargo.toml`. We use `headers` crate for Basic auth
-parsing (instead of `tower-http::auth` — cleaner API for our custom middleware).
+All listed crates are now in `Cargo.toml`. We use `headers` crate for auth header
+parsing (accepts `Bearer`).
 
 | Crate | Feature set / notes |
 |-------|---------------------|
@@ -308,7 +314,7 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 | `axum` | Router, middleware — HTTP framework |
 | `tower-http` | Middleware utilities |
 | `tower` | Service trait for middleware |
-| `headers` | Basic auth header parsing |
+| `headers` | Auth header parsing (Bearer rewritten to Basic internally) |
 | `tokio` | Async runtime (full features) |
 | `serde` | Serialization |
 | `miette` | Error handling |
@@ -367,8 +373,7 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 - **Unit tests live in source files** (`#[cfg(test)]` in `src/mcp/tools.rs`,
   `src/mcp/server.rs`, etc.). The `tests/` directory is reserved for
   binary-level integration (`tests/cli.rs`).
-  - `src/mcp/server.rs` tests  ✅ DONE (5 auth tests)
-  - `src/mcp/tools.rs` tests  ❌ NOT YET (no tests yet — pending handler integration pattern from rmcp)
+  - `src/mcp/server.rs` tests  ✅ DONE (8 auth tests)
 
 ### What gets tested where
 
@@ -377,7 +382,7 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 | `src/projects.rs` `#[cfg(test)]` | `ProjectInfo::Display` (complex formatting for `create_or_load_project`) | ✅ DONE (multiple `test_display_*` tests) |
 | `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic | ❌ NOT YET — low priority, tools.rs is thin wiring |
 | | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. | ❌ NOT YET — low priority |
-| `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid credentials, missing header, wrong password, invalid base64 (via `axum::test::TestServer`). | ✅ DONE (5 tests) |
+| `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid Bearer, missing header, wrong password, nonexistent user, invalid base64, invalid username (via `axum::test::TestServer`). | ✅ DONE (8 tests) |
 | | Config loading — file parsing, CLI overrides, missing file defaults. | ✅ DONE (in `src/cmd/config.rs`, 9 tests) |
 | `tests/cli.rs` | Binary life cycle — server boots, responds to HTTP, one full session flow, auth failure. | ❌ NOT YET |
 

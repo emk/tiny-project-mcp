@@ -4,8 +4,10 @@
 - [x] MCP server library notes
 - [x] Server-side design: Config files, CLI subcommands, root path, persistent storage.
 - [x] Auth/user account design
-  - Short form: Configured on server and during MCP configuration. Passwords stored salted. Not exposed to tool API. (Covered in plans/server-architecture.md §1-3)
-- [ ] Implementation and testing plan. Start with the file-backed VFS (with user and project support) and build up from there, keeping tests fast for as long as we can.
+  - Bearer token auth. Token = base64("user:password"), password is a 256-bit
+    random hex string. Only the argon2 hash is stored on disk. CLI prints the
+    token once at creation / rotation. (See src/mcp/server.rs §auth_middleware)
+- [x] Implementation and testing plan. Start with the file-backed VFS (with user and project support) and build up from there, keeping tests fast for as long as we can.
   - [x] User manager
   - [x] Project manager
   - [x] Session "token" encoding/decoding
@@ -27,6 +29,6 @@
     - [x] The memory commands are already done
     - [x] `bash` commands will be included in sandbox API
     - [x] File-related commands go on `FileManager` and mimic pi-agent's public interface for compatibility with agents that have been trained against `pi-agent` 
-- [ ] Rename file_manager.rs to files.rs for consistency and add ProjectManager::file_manager.
-- [ ] Actually build the MCP (without file resources)
+- [x] Rename file_manager.rs to files.rs for consistency and add ProjectManager::file_manager.
+- [x] Actually build the MCP (without file resources)
 - [ ] Maybe add file resources

@@ -3,7 +3,7 @@
 //! Tests exercise the full onboarding flow:
 //!
 //! 1. `config init` — bootstrap config
-//! 2. `users add` — create a user (interactive password prompt via PTY)
+//! 2. `users add` — create a user (printed bearer token on stdout)
 //! 3. `serve` — start the MCP server, wait for it to be ready
 //! 4. Connect via rmcp client → `create_or_load_project` tool call
 //! 5. Verify the project directory was created on disk
@@ -36,8 +36,9 @@ fn project_binary() -> std::path::PathBuf {
     assert_cmd::cargo::cargo_bin("tinysandbox-projects-mcp")
 }
 
-/// Run a one-shot CLI command and assert success.
-fn run_cli(args: &[&str]) {
+/// Run a one-shot CLI command and return stdout as a trimmed string.
+/// Panics if the command fails.
+fn run_cli_get_stdout(args: &[&str]) -> String {
     let output = Command::new(project_binary())
         .args(args)
         .output()
@@ -49,25 +50,37 @@ fn run_cli(args: &[&str]) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
+
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
-/// Encode a Basic auth header value for `user:pass`.
-fn basic_auth_header(user: &str, pass: &str) -> String {
-    use base64::Engine;
-    let encoded = base64::engine::general_purpose::STANDARD
-        .encode(format!("{user}:{pass}").as_bytes());
-    format!("Basic {encoded}")
+/// Run a one-shot CLI command and assert success (ignoring output).
+fn run_cli(args: &[&str]) {
+    run_cli_get_stdout(args);
 }
 
-/// Build custom HTTP headers for the rmcp transport (Basic auth).
-fn auth_custom_headers(
-    user: &str,
-    pass: &str,
-) -> HashMap<HeaderName, HeaderValue> {
+/// Extract a bearer token from `users add` / `users token` output.
+///
+/// Expected format:
+/// ```text
+/// Bearer token: <base64>
+/// Save this — it won't be shown again.
+/// ```
+fn parse_bearer_token(stdout: &str) -> String {
+    for line in stdout.lines() {
+        if let Some(token) = line.strip_prefix("Bearer token: ") {
+            return token.trim().to_string();
+        }
+    }
+    panic!("could not find 'Bearer token: ...' in stdout:\n{stdout}");
+}
+
+/// Build custom HTTP headers for the rmcp transport (Bearer auth).
+fn auth_custom_headers(token: &str) -> HashMap<HeaderName, HeaderValue> {
     let mut headers = HashMap::new();
     headers.insert(
         HeaderName::from_static("authorization"),
-        HeaderValue::from_str(&basic_auth_header(user, pass))
+        HeaderValue::from_str(&format!("Bearer {token}"))
             .expect("failed to create auth header value"),
     );
     headers
@@ -99,32 +112,18 @@ async fn test_onboarding_flow() {
     );
 
     // ---------------------------------------------------------------
-    // Step 2: users add — interactive via rexpect (PTY)
+    // Step 2: users add — prints a bearer token, no prompt needed
     // ---------------------------------------------------------------
-    {
-        let mut session = spawn(
-            &format!(
-                "{} users --state-dir {} add testuser",
-                binary.to_string_lossy(),
-                state_dir.to_string_lossy(),
-            ),
-            Some(30_000),
-        )
-        .expect("failed to spawn users add");
-
-        session
-            .exp_string("Password: ")
-            .expect("expected password prompt");
-        session
-            .send_line("testpass123")
-            .expect("failed to send password");
-        session
-            .exp_string("Created user 'testuser'")
-            .expect("expected user creation confirmation");
-
-        let remaining = session.exp_eof().expect("expected process to finish");
-        eprintln!("[users add remaining output]: {remaining}");
-    }
+    let add_output = run_cli_get_stdout(&[
+        "users",
+        "--state-dir",
+        &state_dir.to_string_lossy(),
+        "add",
+        "testuser",
+    ]);
+    let bearer_token = parse_bearer_token(&add_output);
+    assert!(!bearer_token.is_empty(), "bearer token should be non-empty");
+    eprintln!("[got bearer token]");
 
     // ---------------------------------------------------------------
     // Step 3: serve — start MCP server in background
@@ -153,7 +152,7 @@ async fn test_onboarding_flow() {
         StreamableHttpClientTransportConfig::with_uri(format!(
             "http://{listen}/mcp"
         ))
-        .custom_headers(auth_custom_headers("testuser", "testpass123")),
+        .custom_headers(auth_custom_headers(&bearer_token)),
     );
 
     let client_info = ClientInfo::new(
@@ -215,7 +214,6 @@ async fn test_onboarding_flow() {
     );
 
     // Clean exit: drop server (kills the process) and let TempDir clean up.
-    // `client.cancel()` is already called via drop when client goes out of scope.
     drop(client);
     drop(server);
     eprintln!("[onboarding flow test PASSED]");

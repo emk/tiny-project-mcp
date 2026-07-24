@@ -21,7 +21,13 @@ This has a VFS layer that can be configured to use persistent storage.
 
 ## MCP design notes
 
-Sandboxes authentication is handled as part of MCP config, presumably a user+pass pair authenticated against a server config with salted passwords. Each user has their own sandboxes, and the MCP
+Sandbox authentication uses bearer tokens. Bearer tokens are base64("user:password"),
+where the password is a 256-bit random hex string. The server stores only the argon2
+hash and validates the Bearer token by decoding it to user+pass and running the
+standard verification. This gives MCP clients a clean Bearer auth flow without storing
+cleartext tokens.
+
+Each user has their own sandboxes, and the MCP
 
 ```
 /// List the user's project names. Names are C identifier characers + `-`.

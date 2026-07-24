@@ -1,8 +1,17 @@
-//! User management subcommand (add, passwd, list, delete).
+//! User management subcommand (add, token, list).
+//!
+//! Users are created with auto-generated passwords that serve as the raw
+//! material for bearer tokens. The bearer token (base64(user:pass)) is
+//! printed once at creation and whenever it's rotated.
 
+use base64::Engine;
 use clap::{Args, Subcommand};
 
-use crate::{cmd::resolve_state_dir, prelude::*, users::UserManager};
+use crate::{
+    cmd::resolve_state_dir,
+    prelude::*,
+    users::{UserManager, generate_token_password},
+};
 
 /// Manage users
 #[derive(Args)]
@@ -17,10 +26,10 @@ pub struct UsersOpts {
 
 #[derive(Subcommand)]
 enum UsersCommand {
-    /// Create a new user (prompts for password)
+    /// Create a new user (prints bearer token)
     Add(AddOpts),
-    /// Change a user's password (prompts for password)
-    Passwd(PasswdOpts),
+    /// Generate a new bearer token for an existing user
+    Token(TokenOpts),
     /// List user names
     List,
 }
@@ -32,8 +41,8 @@ struct AddOpts {
 }
 
 #[derive(Args)]
-struct PasswdOpts {
-    /// Username whose password to change
+struct TokenOpts {
+    /// Username to generate a new token for
     username: String,
 }
 
@@ -44,7 +53,7 @@ pub async fn run_users(opts: UsersOpts) -> Result<()> {
 
     match opts.command {
         UsersCommand::Add(opts) => run_add(&manager, opts).await,
-        UsersCommand::Passwd(opts) => run_passwd(&manager, opts).await,
+        UsersCommand::Token(opts) => run_token(&manager, opts).await,
         UsersCommand::List => run_list(&manager).await,
     }
 }
@@ -54,27 +63,20 @@ async fn run_add(manager: &UserManager, opts: AddOpts) -> Result<()> {
     let name = SafeName::new(&opts.username)?;
     debug!(username = %name, "creating user");
 
-    let password = read_password("Password: ")?;
-
+    let password = generate_token_password();
     manager.add_user(&name, &password)?;
-    println!("Created user '{name}'");
+    print_bearer_token(&name, &password);
     Ok(())
 }
 
-#[instrument(
-    level = "debug",
-    name = "users passwd",
-    skip_all,
-    fields(username)
-)]
-async fn run_passwd(manager: &UserManager, opts: PasswdOpts) -> Result<()> {
+#[instrument(level = "debug", name = "users token", skip_all, fields(username))]
+async fn run_token(manager: &UserManager, opts: TokenOpts) -> Result<()> {
     let name = SafeName::new(&opts.username)?;
-    debug!(username = %name, "changing password");
+    debug!(username = %name, "generating new token");
 
-    let new_password = read_password("New password: ")?;
-
+    let new_password = generate_token_password();
     manager.change_password(&name, &new_password)?;
-    println!("Changed password for user '{name}'");
+    print_bearer_token(&name, &new_password);
     Ok(())
 }
 
@@ -95,16 +97,13 @@ async fn run_list(manager: &UserManager) -> Result<()> {
     Ok(())
 }
 
-/// Prompt for a password (with given prompt text), trimming whitespace and
-/// rejecting empty input.
-fn read_password(prompt: &str) -> Result<String> {
-    let password = rpassword::prompt_password(prompt)
-        .map_err(|e| miette!("failed to read password: {e}"))?;
-    let trimmed = password.trim().to_string();
-
-    if trimmed.is_empty() {
-        miette::bail!("password must not be empty");
-    }
-
-    Ok(trimmed)
+/// Print a bearer token for the given user and password.
+///
+/// The token is base64("user:password") — the same payload as Basic auth,
+/// wrapped in a Bearer header format that MCP clients support natively.
+fn print_bearer_token(name: &SafeName, password: &str) {
+    let payload = format!("{name}:{password}");
+    let encoded = base64::engine::general_purpose::STANDARD.encode(payload);
+    println!("Bearer token: {encoded}");
+    println!("Save this — it won't be shown again.");
 }

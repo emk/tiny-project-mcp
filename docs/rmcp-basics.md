@@ -156,33 +156,20 @@ Key details:
 
 ## Adding authentication
 
-Server-side auth is **not built into `rmcp`** — it's handled as axum middleware wrapping the MCP endpoint. For Basic auth, use `tower_http::auth::RequireAuthorizationLayer`:
+Server-side auth is **not built into `rmcp`** — it's handled as axum middleware wrapping the MCP endpoint.
 
-```rust
-use tower_http::auth::RequireAuthorizationLayer;
+The `tmps-project-mcp` server uses a hybrid Bearer/Basic approach:
 
-let app = Router::new()
-    .nest_service("/mcp", mcp_service)
-    .layer(RequireAuthorizationLayer::basic("MCP Realm", "username", "password"));
-```
+1. Clients send `Authorization: Bearer <base64(user:password)>`.
+2. The middleware rewrites `Bearer` → `Basic` in-memory and reuses the
+   existing `headers::Authorization::<Basic>` decoder.
+3. The decoded `user:pass` is verified against the stored argon2 hash.
 
-For more complex auth (token validation, user lookup), write custom middleware:
+This gives clients a clean Bearer token flow — every MCP client supports it,
+and no cleartext tokens are stored on the server.
 
-```rust
-async fn auth_middleware(
-    State(store): State<Arc<TokenStore>>,
-    headers: HeaderMap,
-    request: Request<Body>,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    match extract_basic_auth(&headers) {
-        Some((user, pass)) if store.is_valid(user, pass) => Ok(next.run(request).await),
-        _ => Err(StatusCode::UNAUTHORIZED),
-    }
-}
-```
-
-The [repo's `simple_auth_streamhttp.rs`](https://github.com/modelcontextprotocol/rust-sdk/tree/main/examples/servers/src/simple_auth_streamhttp.rs) shows the full pattern with Bearer token auth.
+For a general reference on Bearer auth patterns with axum/rmcp, see:
+- The [rmcp repo's `simple_auth_streamhttp.rs`](https://github.com/modelcontextprotocol/rust-sdk/tree/main/examples/servers/src/simple_auth_streamhttp.rs)
 
 ## Protocol flow
 
@@ -212,7 +199,7 @@ let client = ().serve(TokioChildProcess::new(
 ## Summary for our design decisions
 
 - **Transport**: Streamable HTTP via `StreamableHttpService` mounted in axum with `nest_service`
-- **Auth**: Axum middleware layer (Basic auth via `tower-http` or custom)
+- **Auth**: Axum middleware layer — accepts `Bearer <base64(user:pass)>`, rewrites to Basic internally, validates against argon2 hash
 - **Handler pattern**: `#[tool_router(server_handler)]` for tools-only; explicit `ServerHandler` impl if we add resources/prompts
 - **Tool return types**: Prefer `Result<CallToolResult, McpError>` for consistent error handling
 - **Session state**: In-memory `LocalSessionManager` is fine for sandbox use; sessions die on restart

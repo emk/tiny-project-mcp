@@ -5,7 +5,8 @@ use std::{fs, path::PathBuf};
 use argon2::{
     Argon2,
     password_hash::{
-        PasswordHash, PasswordHasher, SaltString, rand_core::OsRng,
+        PasswordHash, PasswordHasher, SaltString,
+        rand_core::{OsRng, RngCore},
     },
 };
 
@@ -179,6 +180,19 @@ impl UserManager {
 
         Ok(valid)
     }
+}
+
+/// Generate a cryptographically random password for bearer-token auth.
+///
+/// Produces a 64-character hex string (256 bits of entropy). The password
+/// is used once: hashed with argon2 for storage, then embedded in a bearer
+/// token printed to the user. After that, it's forgotten.
+pub fn generate_token_password() -> String {
+    let mut buf = [0u8; 32];
+    // OsRng::fill_bytes reads from /dev/urandom (or Windows equivalent);
+    // it's infallible on any platform that has a Rust std::fs.
+    OsRng.fill_bytes(&mut buf);
+    buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Hash a password using argon2id with a random salt.
