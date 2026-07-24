@@ -50,6 +50,13 @@ pub struct McpHandler {
     pub state: Arc<AppState>,
 }
 
+/// Parameters for the `create_or_load_project` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct CreateOrLoadProjectParams {
+    /// Project name. C identifier characters + `-`.
+    pub name: String,
+}
+
 /// Parameters for the `read` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct ReadParams {
@@ -112,6 +119,18 @@ pub struct BashParams {
 }
 
 impl McpHandler {
+    /// Extract the authenticated user from HTTP request extensions.
+    pub fn get_user(
+        &self,
+        parts: &http::request::Parts,
+    ) -> Result<UserInfo, String> {
+        parts
+            .extensions
+            .get::<UserInfo>()
+            .ok_or_else(|| "[Authentication required]".to_string())
+            .cloned()
+    }
+
     /// Extract the authenticated user and validated project name from
     /// the HTTP request extensions and a session token string.
     pub fn get_user_and_project(
@@ -119,11 +138,7 @@ impl McpHandler {
         parts: &http::request::Parts,
         session_token: String,
     ) -> Result<(UserInfo, SafeName), String> {
-        let user = parts
-            .extensions
-            .get::<UserInfo>()
-            .ok_or_else(|| "[Authentication required]".to_string())?
-            .clone();
+        let user = self.get_user(parts)?;
         let token = SessionToken::from_raw(session_token);
         let project = SafeName::try_from(&token).bracket_error()?;
         Ok((user, project))
@@ -139,9 +154,65 @@ impl McpHandler {
 
 #[tool_router]
 impl McpHandler {
-    /// Read the contents of a file. Supports text files. For text files,
-    /// output is truncated to 2000 lines or 50 KB (whichever is hit
-    /// first). Use offset/limit for large files.
+
+    // -------------------------------------------------------------------
+    // Project management tools (no session token required)
+    // -------------------------------------------------------------------
+
+    /// List existing projects for the authenticated user.
+    #[tool(
+        description = "List all projects for the authenticated user, one per line."
+    )]
+    fn list_projects(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+    ) -> Result<String, String> {
+        let user = self.get_user(&parts)?;
+        let pm = ProjectManager::new(&self.state.state_dir, user.username);
+        let projects = pm.list_projects().bracket_error()?;
+
+        if projects.is_empty() {
+            Ok(String::new())
+        } else {
+            let mut lines = Vec::new();
+            for p in &projects {
+                lines.push(format!("{p}"));
+            }
+            Ok(lines.join("\n"))
+        }
+    }
+
+    /// Open an existing project or create a new one. Returns a session
+    /// token that must be passed to all subsequent agent and memory
+    /// calls. Also returns the initial project state (AGENTS.md prompt,
+    /// file list, memory summaries).
+    #[tool(
+        description = "Open an existing project or create a new one. Returns a session token, project prompt, file list, and memory summaries."
+    )]
+    fn create_or_load_project(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<CreateOrLoadProjectParams>,
+    ) -> Result<String, String> {
+        let user = self.get_user(&parts)?;
+
+        // Validate the project name.
+        let project = SafeName::new(&params.name)
+            .map_err(|e| format!("[Invalid project name: {e}]"))?;
+
+        let pm = ProjectManager::new(&self.state.state_dir, user.username);
+        let info = pm.create_or_load_project(&project).bracket_error()?;
+
+        Ok(info.to_string())
+    }
+
+    // -------------------------------------------------------------------
+    // Agent tools (session token required)
+    // -------------------------------------------------------------------
+
+    /// Read the contents of a file. For text files, output is truncated
+    /// to 2000 lines or 50 KB (whichever is hit first). Use offset/limit
+    /// for large files.
     #[tool(
         description = "Read the contents of a file. Supports text files. Uses offset/limit for large files."
     )]

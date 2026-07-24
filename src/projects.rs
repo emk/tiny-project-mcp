@@ -253,10 +253,6 @@ impl ProjectManager {
     /// Only returns names that pass [`SafeName::new`] validation.
     /// Names that fail validation are silently skipped (they may be
     /// filesystem cruft from other tools).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn list_projects(&self) -> Result<Vec<SafeName>> {
         let projects_dir = self.projects_dir();
 
@@ -315,10 +311,6 @@ impl ProjectManager {
     /// are listed. Non-UTF-8 filenames inside `files/` are skipped with
     /// a `warn!` log — they can be created by sandbox commands and
     /// are not worth erroring over.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn create_or_load_project(
         &self,
         project: &SafeName,

@@ -292,8 +292,8 @@ Methods annotated with `#[tool(description = "...")]`, collected via
 `#[tool_router(server_handler)]` (tools-only pattern — no resources).
 
 The struct and macros are wired up in `src/mcp/tools.rs`. Currently has
-handlers for `read`, `write`, `edit`, and `bash`. Still need:
-`create_or_load_project`, `list_projects`, `write_memory`, `read_memory`,
+handlers for `read`, `write`, `edit`, `bash`, `list_projects`, and
+`create_or_load_project`. Still need: `write_memory`, `read_memory`,
 `list_memories`.
 
 ---
@@ -331,8 +331,8 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
    - `tools.rs`  🔄 IN PROGRESS
 3. Build `Config` struct + load from file  ✅ DONE
 4. Build `AppState` and auth middleware  ✅ DONE
-5. Implement `create_or_load_project` tool  ❌ NOT YET (ProjectInfo::Display formatting is done, but MCP handler not written)
-6. Implement `list_projects` tool  ❌ NOT YET
+5. Implement `create_or_load_project` tool  ✅ DONE
+6. Implement `list_projects` tool  ✅ DONE
 7. Implement `bash` tool  ✅ DONE
 8. Implement `read`, `write`, `edit` tools  ✅ DONE
 9. Implement `write_memory`, `read_memory`, `list_memories` tools  ❌ NOT YET
