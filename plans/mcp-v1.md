@@ -23,7 +23,7 @@ prefer the current file's design. Check with the user when in doubt.
 ```
 src/mcp/
   server.rs    — Axum server setup, auth middleware, config loading  ✅ DONE
-  tools.rs     — Tool handler struct + #[tool]-annotated methods         ✅ DONE
+  tools.rs     — Tool handler struct + #[tool]-annotated methods         🔄 IN PROGRESS
 ```
 
 `src/main.rs` adds `mod mcp;` (one new module, not two — `mcp/{server,tools}.rs`
@@ -291,9 +291,10 @@ struct McpHandler {
 Methods annotated with `#[tool(description = "...")]`, collected via
 `#[tool_router(server_handler)]` (tools-only pattern — no resources).
 
-Implemented in `src/mcp/tools.rs` with handlers for `read`, `write`, `edit`,
-and `bash`. Remaining tools (`create_or_load_project`, `list_projects`,
-`write_memory`, `read_memory`, `list_memories`) are still TODO.
+The struct and macros are wired up in `src/mcp/tools.rs`. Currently has
+handlers for `read`, `write`, `edit`, and `bash`. Still need:
+`create_or_load_project`, `list_projects`, `write_memory`, `read_memory`,
+`list_memories`.
 
 ---
 
@@ -327,7 +328,7 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 2. Create `src/mcp/mod.rs`, `src/mcp/server.rs`, `src/mcp/tools.rs`
    - `mod.rs`  ✅ DONE
    - `server.rs`  ✅ DONE
-   - `tools.rs`  ✅ DONE
+   - `tools.rs`  🔄 IN PROGRESS
 3. Build `Config` struct + load from file  ✅ DONE
 4. Build `AppState` and auth middleware  ✅ DONE
 5. Implement `create_or_load_project` tool  ❌ NOT YET (ProjectInfo::Display formatting is done, but MCP handler not written)
