@@ -23,14 +23,14 @@ prefer the current file's design. Check with the user when in doubt.
 ```
 src/mcp/
   server.rs    — Axum server setup, auth middleware, config loading  ✅ DONE
-  tools.rs     — Tool handler struct + #[tool]-annotated methods         ❌ NOT YET
+  tools.rs     — Tool handler struct + #[tool]-annotated methods         ✅ DONE
 ```
 
 `src/main.rs` adds `mod mcp;` (one new module, not two — `mcp/{server,tools}.rs`
 are child modules under `src/mcp/mod.rs`).  ✅ DONE
 
 `src/mcp/mod.rs` declares `pub mod server;`. Needs `pub mod tools;` when tools.rs
-is created.  ✅ DONE (server), ❌ (tools)
+is created.  ✅ DONE
 
 ---
 
@@ -162,7 +162,7 @@ No session token needed. Just auth user + state_dir.
 | Extract authenticated user | `Extension<Parts>` → `parts.extensions::<UserInfo>` | `rmcp::handler::server::tool::Extension` |
 | Build ProjectManager | `ProjectManager::new(state_dir, username)`  ✅ DONE | `src/projects.rs:52` |
 | List projects | `mgr.list_projects()` → `Result<Vec<SafeName>>`  ✅ DONE | `src/projects.rs:118` |
-| Format output | One `{name}` per line | **(new)** |
+| Format output | One `{name}` per line | ❌ NOT YET |
 
 ### create_or_load_project
 
@@ -175,7 +175,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Create or load | `mgr.create_or_load_project(&project)` → `ProjectInfo`  ✅ DONE | `src/projects.rs:180` |
 | Generate session token | `SessionToken::from(&project)`  ✅ DONE | `src/session_tokens.rs:22` |
-| Format output | Text block: token, prompt, files, memories | **(new)** — `ProjectInfo::Display` impl exists with full format including tool guidance, sandbox prompts, and usage guidelines |
+| Format output | Text block: token, prompt, files, memories | ❌ NOT YET — `ProjectInfo::Display` impl exists with full format including tool guidance, sandbox prompts, and usage guidelines |
 
 `ProjectInfo` fields (from `src/projects.rs:17`):
 - `session_token: SessionToken`
@@ -196,7 +196,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build FileManager | `FileManager::new(&project_dir)` → `Result<FileManager>`  ✅ DONE | `src/file_manager.rs:330` |
 | Normalize path | `NormalizedPath::new(path)` → `VfsResult<NormalizedPath>`  ✅ DONE | `src/vfs/normalized_paths.rs:51` |
 | Read file | `fm.read(&path, offset, limit)` → `Result<ReadResult, ReadError>`  ✅ DONE | `src/file_manager.rs:360` |
-| Format output | Per file-manager.md §Expected output messages | **(new)** |
+| Format output | `ReadResult::Display` — raw content with optional `[Showing lines ...]` / `[N more lines ...]` suffix | ✅ DONE |
 
 ### bash
 
@@ -206,15 +206,7 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Create sandbox | `mgr.create_sandbox(&project)` → `Result<Sandbox>`  ✅ DONE | `src/projects.rs:221` |
 | Execute command | `sandbox.bash(command).await` → `ExecResult`  ✅ DONE | `src/sandboxes.rs:87` |
-| Format output | stdout + stderr + exit_code | **(new)** |
-
-`ExecResult` fields (from `tinysandbox::sandbox::ExecResult`):
-- `exit_code: i32`
-- `stdout: String`
-- `stderr: String`
-
-Format: return stdout + stderr as text content. Include exit code only
-when non-zero, or follow pi-agent convention (check during implementation).
+| Format output | `SandboxOutput::Display` — stdout + stderr + `Command exited with code N` on non-zero | ✅ DONE |
 
 ### edit
 
@@ -227,7 +219,7 @@ when non-zero, or follow pi-agent convention (check during implementation).
 | Normalize path | `NormalizedPath::new(path)`  ✅ DONE | `src/vfs/normalized_paths.rs:51` |
 | Build Edit slices | `Vec<Edit>` from MCP edits parameter  ✅ DONE | `src/file_manager.rs:283` |
 | Apply edits | `fm.edit(&path, &edits)` → `Result<EditResult, EditError>`  ✅ DONE | `src/file_manager.rs:445` |
-| Format output | `"Successfully replaced {n} block(s) in {path}."` or `"[{error}]"` | plan |
+| Format output | `EditResult::Display` — `"Successfully replaced {n} block(s) in {path}."` | ✅ DONE |
 
 ### write
 
@@ -239,7 +231,7 @@ when non-zero, or follow pi-agent convention (check during implementation).
 | Build FileManager | `FileManager::new(&project_dir)`  ✅ DONE | `src/file_manager.rs:330` |
 | Normalize path | `NormalizedPath::new(path)`  ✅ DONE | `src/vfs/normalized_paths.rs:51` |
 | Write file | `fm.write(&path, content)` → `Result<WriteResult, WriteError>`  ✅ DONE | `src/file_manager.rs:387` |
-| Format output | `"Successfully wrote {n} bytes to {path}"` | plan |
+| Format output | `WriteResult::Display` — `"Successfully wrote {n} bytes to {path}"` | ✅ DONE |
 
 ### write_memory
 
@@ -250,7 +242,7 @@ when non-zero, or follow pi-agent convention (check during implementation).
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Build MemoryManager | `mgr.memory_manager(&project)` → `MemoryManager`  ✅ DONE | `src/projects.rs:82` |
 | Write memory | `mem.write_memory(&name, &desc, &body)` → `Result<()>`  ✅ DONE | `src/memories.rs:186` |
-| Format output | Confirmation text or `"[{error}]"` | **(new)** |
+| Format output | Confirmation text or `"[{error}]"` | ❌ NOT YET |
 
 ### read_memory
 
@@ -261,7 +253,7 @@ when non-zero, or follow pi-agent convention (check during implementation).
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Build MemoryManager | `mgr.memory_manager(&project)`  ✅ DONE | `src/projects.rs:82` |
 | Read memory | `mem.read_memory(&name)` → `Result<Memory>`  ✅ DONE | `src/memories.rs:170` |
-| Format output | Description + body as text block | **(new)** |
+| Format output | Description + body as text block | ❌ NOT YET |
 
 ### list_memories
 
@@ -271,7 +263,7 @@ when non-zero, or follow pi-agent convention (check during implementation).
 | Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
 | Build MemoryManager | `mgr.memory_manager(&project)`  ✅ DONE | `src/projects.rs:82` |
 | List memories | `mem.list_memories()` → `Vec<MemoryInfo>`  ✅ DONE | `src/memories.rs:89` |
-| Format output | One `{name}: {description}` per line | **(new)** |
+| Format output | One `{name}: {description}` per line | ❌ NOT YET |
 
 ---
 
@@ -287,7 +279,7 @@ is implemented in `src/projects.rs:82` (alongside the existing `project_dir()`,
 
 Implemented in `src/cmd/config.rs` — see §Config loading above.
 
-### Tool handler struct  ❌ NOT YET
+### Tool handler struct  ✅ DONE
 
 ```rust
 #[derive(Clone)]
@@ -299,7 +291,9 @@ struct McpHandler {
 Methods annotated with `#[tool(description = "...")]`, collected via
 `#[tool_router(server_handler)]` (tools-only pattern — no resources).
 
-This goes in `src/mcp/tools.rs` (file not yet created).
+Implemented in `src/mcp/tools.rs` with handlers for `read`, `write`, `edit`,
+and `bash`. Remaining tools (`create_or_load_project`, `list_projects`,
+`write_memory`, `read_memory`, `list_memories`) are still TODO.
 
 ---
 
@@ -333,13 +327,13 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
 2. Create `src/mcp/mod.rs`, `src/mcp/server.rs`, `src/mcp/tools.rs`
    - `mod.rs`  ✅ DONE
    - `server.rs`  ✅ DONE
-   - `tools.rs`  ❌ NOT YET
+   - `tools.rs`  ✅ DONE
 3. Build `Config` struct + load from file  ✅ DONE
 4. Build `AppState` and auth middleware  ✅ DONE
 5. Implement `create_or_load_project` tool  ❌ NOT YET (ProjectInfo::Display formatting is done, but MCP handler not written)
 6. Implement `list_projects` tool  ❌ NOT YET
-7. Implement `bash` tool  ❌ NOT YET
-8. Implement `read`, `write`, `edit` tools  ❌ NOT YET
+7. Implement `bash` tool  ✅ DONE
+8. Implement `read`, `write`, `edit` tools  ✅ DONE
 9. Implement `write_memory`, `read_memory`, `list_memories` tools  ❌ NOT YET
 10. Wire up `run_serve` in `src/cmd/serve.rs`  ❌ NOT YET (stub)
 11. Integration test  ❌ NOT YET
@@ -374,14 +368,14 @@ parsing (instead of `tower-http::auth` — cleaner API for our custom middleware
   `src/mcp/server.rs`, etc.). The `tests/` directory is reserved for
   binary-level integration (`tests/cli.rs`).
   - `src/mcp/server.rs` tests  ✅ DONE (5 auth tests)
-  - `src/mcp/tools.rs` tests  ❌ NOT YET (file doesn't exist)
+  - `src/mcp/tools.rs` tests  ❌ NOT YET (no tests yet — pending handler integration pattern from rmcp)
 
 ### What gets tested where
 
 | Location | What's tested | Status |
 |----------|---------------|--------|
 | `src/projects.rs` `#[cfg(test)]` | `ProjectInfo::Display` (complex formatting for `create_or_load_project`) | ✅ DONE (multiple `test_display_*` tests) |
-| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic | ❌ NOT YET (file doesn't exist) |
+| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic | ❌ NOT YET |
 | | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. | ❌ NOT YET |
 | `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid credentials, missing header, wrong password, invalid base64 (via `axum::test::TestServer`). | ✅ DONE (5 tests) |
 | | Config loading — file parsing, CLI overrides, missing file defaults. | ✅ DONE (in `src/cmd/config.rs`, 9 tests) |
