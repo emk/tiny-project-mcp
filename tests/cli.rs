@@ -98,7 +98,7 @@ async fn test_onboarding_flow() {
     let listen = format!("127.0.0.1:{TEST_PORT}");
 
     // ---------------------------------------------------------------
-    // Step 1: config init
+    // Step 1: config init, then override for test environment
     // ---------------------------------------------------------------
     run_cli(&[
         "config",
@@ -110,6 +110,20 @@ async fn test_onboarding_flow() {
         state_dir.join("config.toml").exists(),
         "config.toml should exist after config init"
     );
+
+    // Override config for test: allow loopback IP and the web UI origin
+    let listen_host = "127.0.0.1";
+    std::fs::write(
+        state_dir.join("config.toml"),
+        format!(
+            r#"
+listen = "{listen_host}:{TEST_PORT}"
+allowed_hostnames = ["{listen_host}", "localhost"]
+allowed_origins = ["http://localhost:8080"]
+"#
+        ),
+    )
+    .expect("failed to write test config");
 
     // ---------------------------------------------------------------
     // Step 2: users add — prints a bearer token, no prompt needed

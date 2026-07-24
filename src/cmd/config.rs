@@ -17,6 +17,17 @@ const DEFAULT_CONFIG_TOML: &str = r##"# tinysandbox-projects-mcp configuration
 
 # Address and port for the MCP server to listen on.
 listen = "127.0.0.1:9876"
+
+# Allowed hostnames in the Host header (DNS rebinding protection).
+# Clients must send one of these to reach the server. Empty = allow all.
+allowed_hostnames = ["localhost"]
+
+# Allowed origins for CORS (the web UI's address).
+# Format: ["http://host:port", ...], each must be a valid origin.
+#   - Empty: No CORS headers sent (server-side check also disabled).
+#   - ["*"]: Permissive — Access-Control-Allow-Origin: *
+#   - ["http://localhost:8080"]: Strict — only that origin.
+allowed_origins = ["http://localhost:8080"]
 "##;
 
 /// Server configuration loaded from `{state_dir}/config.toml`.
@@ -28,6 +39,12 @@ listen = "127.0.0.1:9876"
 pub struct Config {
     /// Address to listen on (e.g., "127.0.0.1:9876").
     pub listen: String,
+    /// Allowed hostnames in the Host header (DNS rebinding protection).
+    /// Empty = allow all hosts.
+    pub allowed_hostnames: Vec<String>,
+    /// Allowed origins for CORS (e.g., ["http://localhost:8080"]).
+    /// Empty = no CORS headers. ["*"] = permissive.
+    pub allowed_origins: Vec<String>,
 }
 
 impl Default for Config {
@@ -83,6 +100,78 @@ impl Config {
         if let Some(listen) = listen {
             self.listen = listen.to_string();
         }
+    }
+
+    /// Return the hostnames to pass to rmcp's `allowed_hosts`.
+    ///
+    /// Returns `None` when the list is empty, which disables Host header
+    /// validation entirely.
+    pub fn rmcp_allowed_hostnames(&self) -> Option<Vec<String>> {
+        if self.allowed_hostnames.is_empty() {
+            None
+        } else {
+            Some(self.allowed_hostnames.clone())
+        }
+    }
+
+    /// Return the origins to pass to rmcp's `allowed_origins`.
+    ///
+    /// Returns `None` when the list is empty or contains `"*"`, both of
+    /// which disable rmcp's server-side Origin validation.
+    pub fn rmcp_allowed_origins(&self) -> Option<Vec<String>> {
+        if self.allowed_origins.is_empty()
+            || self.allowed_origins.iter().any(|o| o == "*")
+        {
+            None
+        } else {
+            Some(self.allowed_origins.clone())
+        }
+    }
+
+    /// Build a [`CorsLayer`] from the configured origins.
+    ///
+    /// Returns `None` when `allowed_origins` is empty — no CORS headers
+    /// are sent, the browser blocks cross-origin requests, but non-browser
+    /// clients (MCP proxies, curl, etc.) work fine.
+    ///
+    /// A `"*"` entry in the list acts as a sentinel for permissive mode
+    /// (`Access-Control-Allow-Origin: *`).
+    pub fn cors_layer(&self) -> Option<tower_http::cors::CorsLayer> {
+        use axum::http::{HeaderName, Method, header};
+        use tower_http::cors::{AllowOrigin, CorsLayer};
+
+        if self.allowed_origins.is_empty() {
+            return None;
+        }
+
+        let origins: Vec<axum::http::HeaderValue> = self
+            .allowed_origins
+            .iter()
+            .map(|o| {
+                #[expect(
+                    clippy::expect_used,
+                    reason = "allowed_origins values come from config.toml, written by the operator; invalid values are a config error, not a runtime condition"
+                )]
+                o.parse::<axum::http::HeaderValue>().expect(
+                    "allowed_origins entries must be valid header values",
+                )
+            })
+            .collect();
+
+        let cors = if origins.iter().any(|o| o.as_bytes() == b"*") {
+            CorsLayer::new().allow_origin(AllowOrigin::any())
+        } else {
+            CorsLayer::new().allow_origin(AllowOrigin::list(origins))
+        };
+
+        Some(
+            cors.allow_methods([Method::GET, Method::POST])
+                .allow_headers([
+                    header::CONTENT_TYPE,
+                    header::AUTHORIZATION,
+                    HeaderName::from_static("mcp-protocol-version"),
+                ]),
+        )
     }
 
     /// Write default config to `{state_dir}/config.toml`.
@@ -174,6 +263,8 @@ mod tests {
         // This would panic if invalid — Config::default() calls expect().
         let config = Config::default();
         assert_eq!(config.listen, "127.0.0.1:9876");
+        assert_eq!(config.allowed_hostnames, vec!["localhost"]);
+        assert_eq!(config.allowed_origins, vec!["http://localhost:8080"]);
     }
 
     /// The template must survive a write-then-load round-trip.
@@ -184,6 +275,8 @@ mod tests {
 
         let loaded = Config::load(dir.path()).unwrap();
         assert_eq!(loaded.listen, "127.0.0.1:9876");
+        assert_eq!(loaded.allowed_hostnames, vec!["localhost"]);
+        assert_eq!(loaded.allowed_origins, vec!["http://localhost:8080"]);
     }
 
     #[test]
@@ -197,10 +290,20 @@ mod tests {
     #[test]
     fn test_config_load_from_file() {
         let dir = TempDir::new().unwrap();
-        write_config(&dir, "listen = \"0.0.0.0:9999\"\n");
+        write_config(
+            &dir,
+            &[
+                "listen = \"0.0.0.0:9999\"\n",
+                "allowed_hostnames = [\"example.com\"]\n",
+                "allowed_origins = [\"http://localhost:8080\"]\n",
+            ]
+            .concat(),
+        );
 
         let config = Config::load(dir.path()).unwrap();
         assert_eq!(config.listen, "0.0.0.0:9999");
+        assert_eq!(config.allowed_hostnames, vec!["example.com"]);
+        assert_eq!(config.allowed_origins, vec!["http://localhost:8080"]);
     }
 
     #[test]
@@ -210,6 +313,8 @@ mod tests {
 
         let config = Config::load(dir.path()).unwrap();
         assert_eq!(config.listen, "127.0.0.1:9876");
+        assert_eq!(config.allowed_hostnames, vec!["localhost"]);
+        assert_eq!(config.allowed_origins, vec!["http://localhost:8080"]);
     }
 
     #[test]
@@ -247,6 +352,7 @@ mod tests {
     fn test_config_apply_cli_overrides() {
         let mut config = Config::default();
         assert_eq!(config.listen, "127.0.0.1:9876");
+        assert_eq!(config.allowed_hostnames, vec!["localhost"]);
 
         config.apply_cli_overrides(Some("0.0.0.0:8080"));
         assert_eq!(config.listen, "0.0.0.0:8080");
@@ -254,5 +360,97 @@ mod tests {
         // None should leave value unchanged
         config.apply_cli_overrides(None);
         assert_eq!(config.listen, "0.0.0.0:8080");
+    }
+
+    // -----------------------------------------------------------------------
+    // cors_layer tests
+    // -----------------------------------------------------------------------
+
+    /// Helper to build a Config with specific fields for testing.
+    fn test_config(hostnames: Vec<&str>, origins: Vec<&str>) -> Config {
+        Config {
+            listen: "127.0.0.1:9876".to_string(),
+            allowed_hostnames: hostnames
+                .into_iter()
+                .map(|s| s.to_string())
+                .collect(),
+            allowed_origins: origins
+                .into_iter()
+                .map(|s| s.to_string())
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn test_cors_layer_empty_allowed_origins() {
+        let config = test_config(vec!["localhost"], vec![]);
+        assert!(config.cors_layer().is_none(), "empty list => no CorsLayer");
+    }
+
+    #[test]
+    fn test_cors_layer_specific_origins() {
+        let config =
+            test_config(vec!["localhost"], vec!["http://localhost:8080"]);
+        assert!(config.cors_layer().is_some(), "non-empty list => CorsLayer");
+    }
+
+    #[test]
+    fn test_cors_layer_wildcard_origin() {
+        let config = test_config(vec!["localhost"], vec!["*"]);
+        assert!(config.cors_layer().is_some(), "non-empty list => CorsLayer");
+    }
+
+    #[test]
+    fn test_cors_layer_multiple_origins() {
+        let config = test_config(
+            vec!["localhost"],
+            vec!["http://localhost:8080", "http://192.168.1.42:8080"],
+        );
+        assert!(config.cors_layer().is_some());
+    }
+
+    // -----------------------------------------------------------------------
+    // rmcp_allowed_hostnames / rmcp_allowed_origins tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_rmcp_hostnames_empty_disables() {
+        let config = test_config(vec![], vec!["http://localhost:8080"]);
+        assert!(config.rmcp_allowed_hostnames().is_none());
+    }
+
+    #[test]
+    fn test_rmcp_hostnames_populated() {
+        let config = test_config(
+            vec!["example.com", "localhost"],
+            vec!["http://localhost:8080"],
+        );
+        let hosts = config.rmcp_allowed_hostnames().unwrap();
+        assert_eq!(hosts, vec!["example.com", "localhost"]);
+    }
+
+    #[test]
+    fn test_rmcp_origins_empty_disables() {
+        let config = test_config(vec!["localhost"], vec![]);
+        assert!(config.rmcp_allowed_origins().is_none());
+    }
+
+    #[test]
+    fn test_rmcp_origins_wildcard_disables() {
+        let config = test_config(vec!["localhost"], vec!["*"]);
+        assert!(config.rmcp_allowed_origins().is_none());
+    }
+
+    #[test]
+    fn test_rmcp_origins_populated() {
+        let config = test_config(
+            vec!["localhost"],
+            vec!["http://localhost:8080", "http://example.com:8080"],
+        );
+        let origins = config.rmcp_allowed_origins().unwrap();
+        assert_eq!(
+            origins,
+            vec!["http://localhost:8080", "http://example.com:8080"]
+        );
     }
 }
