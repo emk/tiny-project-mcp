@@ -8,8 +8,7 @@
     reason = "Types and functions used once tool handler is wired."
 )]
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     extract::{Request, State},
@@ -17,14 +16,10 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use headers::{Authorization, Header, authorization::Basic};
 use tracing::{instrument, warn};
 
-use headers::authorization::Basic;
-use headers::{Authorization, Header};
-
-use crate::cmd::config::Config;
-use crate::prelude::*;
-use crate::users::UserManager;
+use crate::{cmd::config::Config, prelude::*, users::UserManager};
 
 // ---------------------------------------------------------------------------
 // Shared types

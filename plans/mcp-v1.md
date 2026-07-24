@@ -407,3 +407,88 @@ Ideally, the fixed portion of this "project prompt" should fit in roughly 1k tok
 - A brief overview of the sandbox CLI commands, including flags. `tinysandbox` may have constant strings in the API for this.
 - A brief list of `js` modules available. Again, `tinysandbox` may export one of these.
 - The project's AGENTS.md, memory summaries, file list, etc.
+
+---
+
+## Research findings (2026-07-23)
+
+Concrete results from examining `rmcp` v2.2.0 source before coding the
+tool handler:
+
+### Macro API pattern
+
+The `rmcp` calculator example at
+`src/transport/streamable_http_server/tower.rs:537-542` (doc comment)
+and `tests/common/calculator.rs` shows the canonical pattern:
+
+```rust
+use rmcp::{schemars, tool, tool_router, handler::server::{
+    wrapper::Parameters,
+    tool::Extension,
+}};
+
+#[derive(Clone)]
+struct McpHandler {
+    state: Arc<AppState>,
+}
+
+#[tool_router(server_handler)]  // emits #[tool_handler], tools-only
+impl McpHandler {
+    #[tool(description = "...")]
+    async fn my_tool(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<MyParams>,
+    ) -> Result<String, String> {
+        // Extension<Parts> extracts the HTTP request's Parts from the
+        // rmcp context. Parts.extensions.get::<UserInfo>() gives us the
+        // authenticated user (injected by auth middleware).
+        let user = parts.extensions.get::<UserInfo>().unwrap();
+        // ...
+    }
+}
+```
+
+Key details:
+- **`Extension<T>`** is at `rmcp::handler::server::tool::Extension`.
+  It extracts `T: Send + Sync + 'static + Clone` from the request
+  context's extensions map.
+- **`Parameters<X>`** is at `rmcp::handler::server::wrapper::Parameters`.
+  It deserializes `X: DeserializeOwned + JsonSchema` from the MCP
+  call arguments.
+- **`http::request::Parts`** (http 1.x) implements `Clone`, so
+  `Extension<http::request::Parts>` compiles and works. The rmcp
+  tower code (`tower.rs:1077-1090`) inserts `Parts` (from the HTTP
+  request, which carries our `UserInfo` in `parts.extensions`) into
+  each JSON-RPC message's extensions before processing.
+- **Return types**: `String` and `Result<String, String>` both
+  implement `IntoCallToolResult` (via `IntoContents`). The `Err`
+  variant sets `is_error = Some(true)` so the MCP client sees a
+  tool-level error. No explicit `CallToolResult` construction needed
+  for the simple case.
+- **`schemars`**: enabled by rmcp's default `server` feature.
+  `rmcp::schemars` re-exports the crate. Use `rmcp::schemars::JsonSchema`
+  or `use rmcp::schemars`.
+- **No `tool_router` field needed**: with `#[tool_router(server_handler)]`,
+  the router is created statically via `Self::tool_router()`.
+- **`Extension` + `Parameters` ordering**: Both can appear in the same
+  function signature. `#[tool]` calls `FromContextPart` for each
+  parameter in order.
+
+### Auth propagation
+
+1. Auth middleware injects `UserInfo` into HTTP request extensions.
+2. `StreamableHttpService` extracts `http::request::Parts` (which
+   includes the request's `Extensions` with `UserInfo`).
+3. `Parts` is cloned (it derives `Clone`) and inserted into each
+   JSON-RPC message's extensions before routing.
+4. Tool handler extracts `Extension<http::request::Parts>` and reads
+   `parts.extensions.get::<UserInfo>().unwrap()`.
+
+All confirmed by reading rmcp source — no need for workarounds.
+
+### Changes needed to existing code
+
+- **`SessionToken`**: inner field changed to `pub(crate)` so the tool
+  handler can construct one from a raw base64 string received from the
+  MCP client. (`src/session_tokens.rs:22`)

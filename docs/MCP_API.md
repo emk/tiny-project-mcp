@@ -40,7 +40,7 @@ Standard `pi`-style agent tools, with a `session_token` first parameter. The gui
 
 #### read
 
-Read the contents of a file. Supports text files and images (jpg, png, gif, webp, bmp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50 KB (whichever is hit first). Use offset/limit for large files.
+Read the contents of a file. Supports text files. The original supports (jpg, png, gif, webp, bmp), which were sent as attachments, but we don't (yet). For text files, output is truncated to 2000 lines or 50 KB (whichever is hit first). Use offset/limit for large files.
 
 **Pi-agent guidelines:** Use `read` to examine files instead of `cat` or `sed`.
 

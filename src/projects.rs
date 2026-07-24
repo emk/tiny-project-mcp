@@ -177,10 +177,6 @@ pub struct ProjectManager {
 
 impl ProjectManager {
     /// Create a new `ProjectManager` for the given user.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn new(state_dir: impl Into<PathBuf>, user: SafeName) -> Self {
         Self {
             state_dir: state_dir.into(),
@@ -221,10 +217,6 @@ impl ProjectManager {
     /// The project directory must already exist (created by
     /// [`create_project`](Self::create_project) or
     /// [`create_or_load_project`](Self::create_or_load_project)).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn file_manager(
         &self,
         project: &SafeName,
@@ -364,10 +356,6 @@ impl ProjectManager {
     /// The project directory must already exist (created by
     /// [`create_project`](Self::create_project) or
     /// [`create_or_load_project`](Self::create_or_load_project)).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn create_sandbox(
         &self,
         project: &SafeName,

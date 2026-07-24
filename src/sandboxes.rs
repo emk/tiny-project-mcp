@@ -9,7 +9,10 @@
 //! do not survive across [`bash`](Sandbox::bash) calls. Each call
 //! starts with `PWD=/` and a clean environment.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 // Re-export for MCP tool handlers.
 pub use tinysandbox::sandbox::ExecResult;
@@ -77,12 +80,75 @@ impl Sandbox {
     /// Returns captured stdout, stderr, and exit code. Limits are
     /// tinysandbox's defaults: 30s wall-clock timeout, 1 MB stdout
     /// and stderr caps, 1024 max commands, etc.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub async fn bash(&self, command: &str) -> ExecResult {
         self.inner.exec(command).await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SandboxOutput — formatted display wrapper for ExecResult
+// ---------------------------------------------------------------------------
+
+/// Formatted output from a sandbox `bash` call.
+///
+/// Wraps [`ExecResult`] with a [`Display`] implementation that mirrors
+/// pi-agent's bash output convention: stdout followed by stderr (if
+/// non-empty), with `Command exited with code N` appended only when
+/// the exit code is non-zero.
+///
+/// See also `is_error()` for checking whether the command failed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SandboxOutput {
+    /// Captured stdout (possibly truncated).
+    pub stdout: String,
+    /// Captured stderr (possibly truncated).
+    pub stderr: String,
+    /// Process-like exit code.
+    pub exit_code: i32,
+}
+
+impl SandboxOutput {
+    /// Whether the command exited with a non-zero status.
+    pub fn is_error(&self) -> bool {
+        self.exit_code != 0
+    }
+}
+
+impl fmt::Display for SandboxOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Build the content part: stdout, then stderr separated by newline.
+        let mut content = String::new();
+        if !self.stdout.is_empty() {
+            content.push_str(&self.stdout);
+        }
+        if !self.stderr.is_empty() {
+            if !content.is_empty() {
+                content.push('\n');
+            }
+            content.push_str(&self.stderr);
+        }
+
+        if self.exit_code != 0 {
+            // When exit code is non-zero, append the error annotation.
+            if !content.is_empty() {
+                content.push('\n');
+            }
+            write!(f, "{content}Command exited with code {}", self.exit_code)?;
+        } else {
+            write!(f, "{content}")?;
+        }
+
+        Ok(())
+    }
+}
+
+impl From<ExecResult> for SandboxOutput {
+    fn from(result: ExecResult) -> Self {
+        Self {
+            stdout: result.stdout,
+            stderr: result.stderr,
+            exit_code: result.exit_code,
+        }
     }
 }
 
@@ -91,6 +157,121 @@ mod tests {
     use assert_fs::{TempDir, prelude::*};
 
     use super::*;
+
+    // -------------------------------------------------------------------
+    // SandboxOutput tests
+    // -------------------------------------------------------------------
+
+    #[test]
+    fn sandbox_output_stdout_only_ok() {
+        let output = SandboxOutput {
+            stdout: "hello world".to_string(),
+            stderr: String::new(),
+            exit_code: 0,
+        };
+        assert!(!output.is_error());
+        assert_eq!(output.to_string(), "hello world");
+    }
+
+    #[test]
+    fn sandbox_output_stderr_only_ok() {
+        let output = SandboxOutput {
+            stdout: String::new(),
+            stderr: "warning: something".to_string(),
+            exit_code: 0,
+        };
+        assert!(!output.is_error());
+        assert_eq!(output.to_string(), "warning: something");
+    }
+
+    #[test]
+    fn sandbox_output_stdout_and_stderr_ok() {
+        let output = SandboxOutput {
+            stdout: "results".to_string(),
+            stderr: "warning: debug info".to_string(),
+            exit_code: 0,
+        };
+        assert!(!output.is_error());
+        assert_eq!(output.to_string(), "results\nwarning: debug info");
+    }
+
+    #[test]
+    fn sandbox_output_empty_ok() {
+        let output = SandboxOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: 0,
+        };
+        assert!(!output.is_error());
+        assert_eq!(output.to_string(), "");
+    }
+
+    #[test]
+    fn sandbox_output_exit_code_nonzero_adds_error_message() {
+        let output = SandboxOutput {
+            stdout: "partial work".to_string(),
+            stderr: String::new(),
+            exit_code: 1,
+        };
+        assert!(output.is_error());
+        assert_eq!(
+            output.to_string(),
+            "partial work\nCommand exited with code 1"
+        );
+    }
+
+    #[test]
+    fn sandbox_output_exit_code_nonzero_with_stdout_stderr() {
+        let output = SandboxOutput {
+            stdout: "stdout msg".to_string(),
+            stderr: "stderr msg".to_string(),
+            exit_code: 127,
+        };
+        assert!(output.is_error());
+        assert_eq!(
+            output.to_string(),
+            "stdout msg\nstderr msg\nCommand exited with code 127"
+        );
+    }
+
+    #[test]
+    fn sandbox_output_exit_code_nonzero_no_content() {
+        let output = SandboxOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: 2,
+        };
+        assert!(output.is_error());
+        assert_eq!(output.to_string(), "Command exited with code 2");
+    }
+
+    #[test]
+    fn sandbox_output_from_exec_result() {
+        use tinysandbox::sandbox::ExecMetrics;
+        let exec = ExecResult {
+            stdout: "hello".to_string(),
+            stderr: "err".to_string(),
+            exit_code: 42,
+            metrics: ExecMetrics {
+                wall_time: std::time::Duration::from_secs(1),
+                commands: vec![],
+                pipe_bytes: vec![],
+                stdout_truncated: false,
+                stderr_truncated: false,
+                peak_wasm_memory_bytes: None,
+            },
+        };
+
+        let output: SandboxOutput = exec.into();
+        assert_eq!(output.stdout, "hello");
+        assert_eq!(output.stderr, "err");
+        assert_eq!(output.exit_code, 42);
+        assert!(output.is_error());
+    }
+
+    // -------------------------------------------------------------------
+    // Sandbox integration tests
+    // -------------------------------------------------------------------
 
     /// Run the comprehensive sandbox test script and verify all core
     /// builtins produce expected output.

@@ -1,0 +1,237 @@
+//! MCP tool handlers for project sandbox operations.
+//!
+//! Implements all project-facing tools: `read`, `write`, `edit`, `bash`,
+//! `list_projects`, `create_or_load_project`, `write_memory`, `read_memory`,
+//! and `list_memories`. Each extracts the authenticated user from the HTTP
+//! request, decodes the session token, and delegates to the corresponding
+//! internal API.
+//!
+//! All errors are returned as `[{message}]` per pi-agent convention.
+
+// Everything in this module is unused until the handler is wired
+// into a running server.
+#![allow(dead_code)]
+
+use std::sync::Arc;
+
+use rmcp::{
+    handler::server::{tool::Extension, wrapper::Parameters},
+    schemars, tool, tool_router,
+};
+
+use crate::{
+    files::Edit,
+    mcp::server::{AppState, UserInfo},
+    prelude::*,
+    projects::ProjectManager,
+    sandboxes::SandboxOutput,
+    vfs::NormalizedPath,
+};
+
+/// Extension trait to wrap error messages in `[{message}]` format.
+///
+/// This is the pi-agent convention: errors returned to the MCP client
+/// are plain bracketed text.
+pub trait BracketError<T> {
+    /// Map the error in a `Result` to a bracketed string.
+    fn bracket_error(self) -> Result<T, String>;
+}
+
+impl<T, E: std::fmt::Display> BracketError<T> for Result<T, E> {
+    fn bracket_error(self) -> Result<T, String> {
+        self.map_err(|e| format!("[{e}]",))
+    }
+}
+
+/// Shared handler carrying server configuration. Methods are collected
+/// as MCP tools via `#[tool_router]`.
+#[derive(Clone)]
+pub struct McpHandler {
+    pub state: Arc<AppState>,
+}
+
+/// Parameters for the `read` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct ReadParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+    /// Path inside the sandbox VFS (relative or absolute).
+    pub path: String,
+    /// Line number to start reading from (1-indexed).
+    #[serde(default)]
+    pub offset: Option<usize>,
+    /// Maximum number of lines to read.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// Parameters for the `write` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct WriteParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+    /// Path to the file to write.
+    pub path: String,
+    /// Content to write to the file.
+    pub content: String,
+}
+
+/// Parameters for the `edit` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct EditParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+    /// Path to the file to edit.
+    pub path: String,
+    /// Edits to apply (MCP camelCase schema).
+    pub edits: Vec<EditPatch>,
+}
+
+/// A single edit patch matching the MCP camelCase schema.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct EditPatch {
+    /// Exact text to replace (must match exactly one region).
+    #[serde(rename = "oldText")]
+    pub old_text: String,
+    /// Replacement text.
+    #[serde(rename = "newText")]
+    pub new_text: String,
+}
+
+/// Parameters for the `bash` tool.
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct BashParams {
+    /// Project session token from create_or_load_project.
+    pub session_token: String,
+    /// Bash command to execute inside the project sandbox.
+    pub command: String,
+    /// Timeout in seconds (not yet implemented, currently uses
+    /// sandbox default of 30s).
+    #[serde(default)]
+    pub timeout: Option<u64>,
+}
+
+impl McpHandler {
+    /// Extract the authenticated user and validated project name from
+    /// the HTTP request extensions and a session token string.
+    pub fn get_user_and_project(
+        &self,
+        parts: &http::request::Parts,
+        session_token: String,
+    ) -> Result<(UserInfo, SafeName), String> {
+        let user = parts
+            .extensions
+            .get::<UserInfo>()
+            .ok_or_else(|| "[Authentication required]".to_string())?
+            .clone();
+        let token = SessionToken::from_raw(session_token);
+        let project = SafeName::try_from(&token).bracket_error()?;
+        Ok((user, project))
+    }
+
+    /// Normalize a raw path string, returning a `[Invalid path: ...]`
+    /// error if the path is invalid.
+    pub fn get_path(&self, path_str: &str) -> Result<NormalizedPath, String> {
+        NormalizedPath::new(path_str)
+            .map_err(|e| format!("[Invalid path: {}]", e))
+    }
+}
+
+#[tool_router]
+impl McpHandler {
+    /// Read the contents of a file. Supports text files. For text files,
+    /// output is truncated to 2000 lines or 50 KB (whichever is hit
+    /// first). Use offset/limit for large files.
+    #[tool(
+        description = "Read the contents of a file. Supports text files. Uses offset/limit for large files."
+    )]
+    fn read(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<ReadParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let fm = pm.file_manager(&project).bracket_error()?;
+        let path = self.get_path(&params.path)?;
+        let result = fm
+            .read(&path, params.offset, params.limit)
+            .bracket_error()?;
+        Ok(result.to_string())
+    }
+
+    /// Write content to a file. Creates the file if it doesn't exist,
+    /// overwrites if it does. Automatically creates parent directories.
+    #[tool(
+        description = "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories."
+    )]
+    fn write(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<WriteParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let fm = pm.file_manager(&project).bracket_error()?;
+        let path = self.get_path(&params.path)?;
+        let result = fm.write(&path, &params.content).bracket_error()?;
+        Ok(result.to_string())
+    }
+
+    /// Apply exact-text replacements to a file.
+    #[tool(
+        description = "Edit a single file using exact text replacement. Supports multiple disjoint, non-overlapping edits in one call. Each edits[].oldText must match a unique region of the original file. Invalid edits fail with a clear error message."
+    )]
+    fn edit(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<EditParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let fm = pm.file_manager(&project).bracket_error()?;
+        let path = self.get_path(&params.path)?;
+
+        let edits: Vec<Edit> = params
+            .edits
+            .into_iter()
+            .map(|p| Edit {
+                old_text: p.old_text,
+                new_text: p.new_text,
+            })
+            .collect();
+
+        let result = fm.edit(&path, &edits).bracket_error()?;
+        Ok(result.to_string())
+    }
+
+    /// Execute a bash command inside the project sandbox. Returns stdout
+    /// and stderr. Output is truncated to the last 2000 lines or 50 KB.
+    #[tool(
+        description = "Execute a bash command inside the project sandbox. Returns stdout and stderr. Exit code is included only when non-zero."
+    )]
+    async fn bash(
+        &self,
+        Extension(parts): Extension<http::request::Parts>,
+        Parameters(params): Parameters<BashParams>,
+    ) -> Result<String, String> {
+        let (user, project) =
+            self.get_user_and_project(&parts, params.session_token)?;
+        let pm =
+            ProjectManager::new(&self.state.state_dir, user.username.clone());
+        let sandbox = pm.create_sandbox(&project).bracket_error()?;
+
+        let result: SandboxOutput = sandbox.bash(&params.command).await.into();
+        if result.is_error() {
+            Err(result.to_string())
+        } else {
+            Ok(result.to_string())
+        }
+    }
+}

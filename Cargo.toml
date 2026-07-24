@@ -11,6 +11,7 @@ base64 = "0.22.1"
 clap = { version = "4.6.1", features = ["derive"] }
 dirs = "6.0.0"
 headers = "0.4.1"
+http = "1.4.2"
 miette = { version = "7.6.0", features = ["fancy"] }
 # argon2 uses an old password-hash, which makes it tricky to get the
 # right versions of traits. We include argon's version here, and

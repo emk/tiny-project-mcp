@@ -21,6 +21,17 @@ use crate::prelude::*;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SessionToken(String);
 
+impl SessionToken {
+    /// Create a `SessionToken` from a raw base64 string (as received
+    /// from an MCP client's `session_token` parameter).
+    ///
+    /// TODO: Should we actually store session tokens decoded and encode them
+    /// for display?
+    pub fn from_raw(raw: String) -> Self {
+        SessionToken(raw)
+    }
+}
+
 impl From<&SafeName> for SessionToken {
     fn from(name: &SafeName) -> Self {
         let encoded =

@@ -31,7 +31,6 @@ mod truncate;
 
 /// Describes why [`FileManager::read`] stopped reading.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum ReadStatus {
     /// Everything fits — content contains all requested/available
     /// lines and none were truncated.
@@ -50,7 +49,6 @@ pub enum ReadStatus {
 
 /// Result of [`FileManager::read`].
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct ReadResult {
     /// Truncated text content (raw lines joined with `\n`, or empty
     /// in the first-line-exceeds-limit case).
@@ -124,7 +122,6 @@ impl fmt::Display for ReadResult {
 
 /// Errors that can occur during [`FileManager::read`].
 #[derive(Debug, Error)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum ReadError {
     /// File not found, permission denied, or non-UTF-8 content.
     /// `source.kind()` distinguishes the specific I/O failure.
@@ -161,7 +158,6 @@ pub(crate) enum ReadError {
 
 /// Errors that can occur during [`FileManager::write`].
 #[derive(Debug, Error)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum WriteError {
     /// `create_dir_all` or `fs::write` failed.
     #[error("could not write '{path}': {source}")]
@@ -178,7 +174,6 @@ pub(crate) enum WriteError {
 /// because several variants need to format differently based on
 /// `is_multiple` or `count`.
 #[derive(Debug, Error)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum EditError {
     /// `fs::read_to_string` or `fs::write` failed.
     Io {
@@ -322,7 +317,6 @@ impl fmt::Display for EditError {
 
 /// Result of [`FileManager::write`].
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct WriteResult {
     /// Number of bytes written.
     pub bytes_written: usize,
@@ -342,7 +336,6 @@ impl fmt::Display for WriteResult {
 
 /// A single edit operation: replace `old_text` with `new_text`.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Edit {
     /// The exact text to find (must appear exactly once).
     pub old_text: String,
@@ -352,7 +345,6 @@ pub struct Edit {
 
 /// Result of [`FileManager::edit`].
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct EditResult {
     /// Number of patches applied (always equal to the number of
     /// [`Edit`] entries on success).
@@ -384,7 +376,6 @@ impl fmt::Display for EditResult {
 /// device: callers must normalize before calling. `FileManager` never
 /// touches a raw string path.
 #[derive(Debug, Clone)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct FileManager {
     /// Canonicalized project root directory.
     root: PathBuf,
@@ -433,10 +424,6 @@ impl FileManager {
     ///
     /// Returns an error if the file does not exist, cannot be read, or
     /// contains non-UTF-8 content.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn read(
         &self,
         path: &NormalizedPath,
@@ -460,10 +447,6 @@ impl FileManager {
     /// if it already exists.
     ///
     /// Returns the number of bytes written and the normalized path.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     pub fn write(
         &self,
         path: &NormalizedPath,
@@ -514,10 +497,6 @@ impl FileManager {
     ///
     /// Returns an [`EditError`] if any validation check fails or the file
     /// cannot be read/written.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Will use once server hooked up.")
-    )]
     #[allow(
         clippy::expect_used,
         reason = "checked_add values are bounded by file content length (≤~100KB), can't overflow"
@@ -677,13 +656,11 @@ mod tests {
     }
 
     /// Create a string with `length` ASCII bytes (all 'x').
-    #[allow(dead_code)]
     fn line_of(length: usize) -> String {
         "x".repeat(length)
     }
 
     /// Create `n` lines, each `line_len` bytes, joined by `\n`.
-    #[allow(dead_code)]
     fn make_content(n: usize, line_len: usize) -> String {
         let line = line_of(line_len);
         let mut lines = Vec::with_capacity(n);

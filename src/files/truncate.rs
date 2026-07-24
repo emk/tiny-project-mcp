@@ -28,7 +28,6 @@ pub(crate) const DEFAULT_MAX_BYTES: usize = 50 * 1024;
 
 /// Describes which built-in cap was hit during truncation.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum TruncatedBy {
     Lines,
     Bytes,
@@ -62,7 +61,6 @@ impl fmt::Display for TruncatedBy {
 /// - `user_limit`: Maximum number of lines to return. Defaults to the
 ///   remainder of the file after offset if `None`.
 /// - `path`: Sandbox-normalized path, used to build typed error returns.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn truncate_read(
     input: &str,
     offset: Option<usize>,

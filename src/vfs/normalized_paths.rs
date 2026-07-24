@@ -33,7 +33,6 @@ use tinysandbox::vfs::{Errno, VfsError, VfsResult};
 /// `..`/`.` resolved. This is the only way to obtain a normalized path —
 /// the raw normalization function is not exported.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct NormalizedPath(Vec<String>);
 
 impl fmt::Display for NormalizedPath {
@@ -46,14 +45,13 @@ impl NormalizedPath {
     /// Normalizes `raw` and validates it.
     ///
     /// Errors: `EINVAL` for empty, non-absolute, or null-byte paths.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(raw: &str) -> VfsResult<Self> {
         Ok(Self(normalize_path_inner(raw)?))
     }
 
     /// Joins components into a relative path like `"foo/bar/baz"`
     /// (suitable for appending to root via `Path::join`).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn as_relative_path(&self) -> PathBuf {
         let mut result = PathBuf::new();
         for component in &self.0 {
@@ -66,7 +64,6 @@ impl NormalizedPath {
     /// components. Call this at the last possible moment, directly at the
     /// filesystem API call site, so that the normalization guarantee is
     /// visually present in the code.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn real_path(&self, root: &std::path::Path) -> PathBuf {
         let mut result = root.to_path_buf();
         for component in &self.0 {
@@ -76,14 +73,12 @@ impl NormalizedPath {
     }
 
     /// Returns the components for direct iteration.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn components(&self) -> &[String] {
         &self.0
     }
 }
 
 /// Internal normalization function (vendored from tinysandbox).
-#[cfg_attr(not(test), allow(dead_code))]
 fn normalize_path_inner(path: &str) -> VfsResult<Vec<String>> {
     if path.is_empty() || !path.starts_with('/') || path.contains('\0') {
         return Err(VfsError::new(Errno::EINVAL));

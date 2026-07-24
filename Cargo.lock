@@ -2350,6 +2350,7 @@ dependencies = [
  "clap",
  "dirs",
  "headers",
+ "http",
  "miette",
  "password-hash",
  "rmcp",

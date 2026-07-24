@@ -4,3 +4,4 @@
 //! the Axum HTTP server, auth middleware, and tool handlers.
 
 pub mod server;
+pub mod tools;
