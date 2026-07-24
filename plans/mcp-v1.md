@@ -1,6 +1,6 @@
 # MCP Server v1 — Implementation Plan
 
-> **Status:** Draft
+> **Status:** In Progress — partially implemented
 
 This document records design decisions and maps each MCP tool to the
 internal APIs it needs.
@@ -22,12 +22,15 @@ prefer the current file's design. Check with the user when in doubt.
 
 ```
 src/mcp/
-  server.rs    — Axum server setup, auth middleware, config loading
-  tools.rs     — Tool handler struct + #[tool]-annotated methods
+  server.rs    — Axum server setup, auth middleware, config loading  ✅ DONE
+  tools.rs     — Tool handler struct + #[tool]-annotated methods         ❌ NOT YET
 ```
 
 `src/main.rs` adds `mod mcp;` (one new module, not two — `mcp/{server,tools}.rs`
-are child modules under `src/mcp/mod.rs`).
+are child modules under `src/mcp/mod.rs`).  ✅ DONE
+
+`src/mcp/mod.rs` declares `pub mod server;`. Needs `pub mod tools;` when tools.rs
+is created.  ✅ DONE (server), ❌ (tools)
 
 ---
 
@@ -82,7 +85,7 @@ factories.
 
 ---
 
-## Authentication
+## Authentication  ✅ DONE
 
 Axum middleware layer that:
 1. Extracts `Authorization: Basic <base64(user:pass)>` header.
@@ -102,11 +105,13 @@ Router::new()
 The authenticated username reaches tool handlers via rmcp's forwarding of
 `http::request::Parts` → `Extension<Parts>` → `parts.extensions::<UserInfo>()`.
 
+All of the above is implemented in `src/mcp/server.rs` with full test coverage.
+
 ---
 
-## Config loading
+## Config loading  ✅ DONE
 
-A `Config` struct (to be defined in `src/cmd/config.rs`) with:
+A `Config` struct (defined in `src/cmd/config.rs`) with:
 
 ```toml
 listen = "127.0.0.1:9876"
@@ -119,9 +124,15 @@ The `run_serve` function loads config from:
 
 The `Config` struct is shared via `Arc<Config>` inside `AppState`.
 
+Implemented in `src/cmd/config.rs`:
+- `Config` struct with `listen: String`, `serde(deny_unknown_fields)`
+- `Config::load()`, `Config::apply_cli_overrides()`, `Config::write_default()`
+- `ConfigOpts` with `config init` subcommand
+- Full test suite (9 tests)
+
 ---
 
-## AppState
+## AppState  ✅ DONE
 
 Shared state passed to both the auth middleware and the MCP handler:
 
@@ -131,6 +142,9 @@ struct AppState {
     config: Arc<Config>,
 }
 ```
+
+Implemented in `src/mcp/server.rs` with constructors `AppState::new()` and
+`AppState::with_cli_overrides()`.
 
 ---
 
@@ -146,8 +160,8 @@ No session token needed. Just auth user + state_dir.
 | Step | API | Location |
 |------|-----|----------|
 | Extract authenticated user | `Extension<Parts>` → `parts.extensions::<UserInfo>` | `rmcp::handler::server::tool::Extension` |
-| Build ProjectManager | `ProjectManager::new(state_dir, username)` | `src/projects.rs:52` |
-| List projects | `mgr.list_projects()` → `Result<Vec<SafeName>>` | `src/projects.rs:118` |
+| Build ProjectManager | `ProjectManager::new(state_dir, username)`  ✅ DONE | `src/projects.rs:52` |
+| List projects | `mgr.list_projects()` → `Result<Vec<SafeName>>`  ✅ DONE | `src/projects.rs:118` |
 | Format output | One `{name}` per line | **(new)** |
 
 ### create_or_load_project
@@ -157,11 +171,11 @@ The only tool that does **not** take a `session_token`. Returns one.
 | Step | API | Location |
 |------|-----|----------|
 | Extract authenticated user | `Extension<Parts>` | as above |
-| Validate project name | `SafeName::new(name)` | `src/safe_names.rs` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Create or load | `mgr.create_or_load_project(&project)` → `ProjectInfo` | `src/projects.rs:180` |
-| Generate session token | `SessionToken::from(&project)` | `src/session_tokens.rs:22` |
-| Format output | Text block: token, prompt, files, memories | **(new)** |
+| Validate project name | `SafeName::new(name)`  ✅ DONE | `src/safe_names.rs` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Create or load | `mgr.create_or_load_project(&project)` → `ProjectInfo`  ✅ DONE | `src/projects.rs:180` |
+| Generate session token | `SessionToken::from(&project)`  ✅ DONE | `src/session_tokens.rs:22` |
+| Format output | Text block: token, prompt, files, memories | **(new)** — `ProjectInfo::Display` impl exists with full format including tool guidance, sandbox prompts, and usage guidelines |
 
 `ProjectInfo` fields (from `src/projects.rs:17`):
 - `session_token: SessionToken`
@@ -170,26 +184,28 @@ The only tool that does **not** take a `session_token`. Returns one.
 - `files: Vec<String>` (paths under /files/)
 - `memories: Vec<MemoryInfo>` (name + description)
 
+`ProjectInfo::Display` is implemented and tested (`test_display_*` in `src/projects.rs`).
+
 ### read
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Get project dir | `mgr.project_dir(&project)` → `PathBuf` | `src/projects.rs:77` |
-| Build FileManager | `FileManager::new(&project_dir)` → `Result<FileManager>` | `src/file_manager.rs:330` |
-| Normalize path | `NormalizedPath::new(path)` → `VfsResult<NormalizedPath>` | `src/vfs/normalized_paths.rs:51` |
-| Read file | `fm.read(&path, offset, limit)` → `Result<ReadResult, ReadError>` | `src/file_manager.rs:360` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Get project dir | `mgr.project_dir(&project)` → `PathBuf`  ✅ DONE | `src/projects.rs:77` |
+| Build FileManager | `FileManager::new(&project_dir)` → `Result<FileManager>`  ✅ DONE | `src/file_manager.rs:330` |
+| Normalize path | `NormalizedPath::new(path)` → `VfsResult<NormalizedPath>`  ✅ DONE | `src/vfs/normalized_paths.rs:51` |
+| Read file | `fm.read(&path, offset, limit)` → `Result<ReadResult, ReadError>`  ✅ DONE | `src/file_manager.rs:360` |
 | Format output | Per file-manager.md §Expected output messages | **(new)** |
 
 ### bash
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Create sandbox | `mgr.create_sandbox(&project)` → `Result<Sandbox>` | `src/projects.rs:221` |
-| Execute command | `sandbox.bash(command).await` → `ExecResult` | `src/sandboxes.rs:87` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Create sandbox | `mgr.create_sandbox(&project)` → `Result<Sandbox>`  ✅ DONE | `src/projects.rs:221` |
+| Execute command | `sandbox.bash(command).await` → `ExecResult`  ✅ DONE | `src/sandboxes.rs:87` |
 | Format output | stdout + stderr + exit_code | **(new)** |
 
 `ExecResult` fields (from `tinysandbox::sandbox::ExecResult`):
@@ -204,82 +220,74 @@ when non-zero, or follow pi-agent convention (check during implementation).
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Get project dir | `mgr.project_dir(&project)` → `PathBuf` | `src/projects.rs:77` |
-| Build FileManager | `FileManager::new(&project_dir)` → `Result<FileManager>` | `src/file_manager.rs:330` |
-| Normalize path | `NormalizedPath::new(path)` | `src/vfs/normalized_paths.rs:51` |
-| Build Edit slices | `Vec<Edit>` from MCP edits parameter | `src/file_manager.rs:283` |
-| Apply edits | `fm.edit(&path, &edits)` → `Result<EditResult, EditError>` | `src/file_manager.rs:445` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Get project dir | `mgr.project_dir(&project)` → `PathBuf`  ✅ DONE | `src/projects.rs:77` |
+| Build FileManager | `FileManager::new(&project_dir)` → `Result<FileManager>`  ✅ DONE | `src/file_manager.rs:330` |
+| Normalize path | `NormalizedPath::new(path)`  ✅ DONE | `src/vfs/normalized_paths.rs:51` |
+| Build Edit slices | `Vec<Edit>` from MCP edits parameter  ✅ DONE | `src/file_manager.rs:283` |
+| Apply edits | `fm.edit(&path, &edits)` → `Result<EditResult, EditError>`  ✅ DONE | `src/file_manager.rs:445` |
 | Format output | `"Successfully replaced {n} block(s) in {path}."` or `"[{error}]"` | plan |
 
 ### write
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Get project dir | `mgr.project_dir(&project)` → `PathBuf` | `src/projects.rs:77` |
-| Build FileManager | `FileManager::new(&project_dir)` | `src/file_manager.rs:330` |
-| Normalize path | `NormalizedPath::new(path)` | `src/vfs/normalized_paths.rs:51` |
-| Write file | `fm.write(&path, content)` → `Result<WriteResult, WriteError>` | `src/file_manager.rs:387` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Get project dir | `mgr.project_dir(&project)` → `PathBuf`  ✅ DONE | `src/projects.rs:77` |
+| Build FileManager | `FileManager::new(&project_dir)`  ✅ DONE | `src/file_manager.rs:330` |
+| Normalize path | `NormalizedPath::new(path)`  ✅ DONE | `src/vfs/normalized_paths.rs:51` |
+| Write file | `fm.write(&path, content)` → `Result<WriteResult, WriteError>`  ✅ DONE | `src/file_manager.rs:387` |
 | Format output | `"Successfully wrote {n} bytes to {path}"` | plan |
 
 ### write_memory
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Validate memory name | `SafeName::new(name)` | `src/safe_names.rs` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Build MemoryManager | `mgr.memory_manager(&project)` → `MemoryManager` | `src/projects.rs:82` |
-| Write memory | `mem.write_memory(&name, &desc, &body)` → `Result<()>` | `src/memories.rs:186` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Validate memory name | `SafeName::new(name)`  ✅ DONE | `src/safe_names.rs` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Build MemoryManager | `mgr.memory_manager(&project)` → `MemoryManager`  ✅ DONE | `src/projects.rs:82` |
+| Write memory | `mem.write_memory(&name, &desc, &body)` → `Result<()>`  ✅ DONE | `src/memories.rs:186` |
 | Format output | Confirmation text or `"[{error}]"` | **(new)** |
 
 ### read_memory
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Validate memory name | `SafeName::new(name)` | `src/safe_names.rs` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Build MemoryManager | `mgr.memory_manager(&project)` | `src/projects.rs:82` |
-| Read memory | `mem.read_memory(&name)` → `Result<Memory>` | `src/memories.rs:170` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Validate memory name | `SafeName::new(name)`  ✅ DONE | `src/safe_names.rs` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Build MemoryManager | `mgr.memory_manager(&project)`  ✅ DONE | `src/projects.rs:82` |
+| Read memory | `mem.read_memory(&name)` → `Result<Memory>`  ✅ DONE | `src/memories.rs:170` |
 | Format output | Description + body as text block | **(new)** |
 
 ### list_memories
 
 | Step | API | Location |
 |------|-----|----------|
-| Decode session token | `SafeName::try_from(&token)` | `src/session_tokens.rs:30` |
-| Build ProjectManager | `ProjectManager::new(state_dir, user)` | `src/projects.rs:52` |
-| Build MemoryManager | `mgr.memory_manager(&project)` | `src/projects.rs:82` |
-| List memories | `mem.list_memories()` → `Vec<MemoryInfo>` | `src/memories.rs:89` |
+| Decode session token | `SafeName::try_from(&token)`  ✅ DONE | `src/session_tokens.rs:30` |
+| Build ProjectManager | `ProjectManager::new(state_dir, user)`  ✅ DONE | `src/projects.rs:52` |
+| Build MemoryManager | `mgr.memory_manager(&project)`  ✅ DONE | `src/projects.rs:82` |
+| List memories | `mem.list_memories()` → `Vec<MemoryInfo>`  ✅ DONE | `src/memories.rs:89` |
 | Format output | One `{name}: {description}` per line | **(new)** |
 
 ---
 
 ## Missing wiring that must be added
 
-### New method on ProjectManager
+### New method on ProjectManager  ✅ DONE
 
-`ProjectManager` already has `project_dir(&self, project)` (returns `PathBuf`),
-but callers need to pass that to `FileManager::new`. No new method needed
-for that — the existing `project_dir()` suffices.
+`ProjectManager::file_manager(&self, project: &SafeName) -> Result<FileManager>`
+is implemented in `src/projects.rs:82` (alongside the existing `project_dir()`,
+`memory_manager()`, etc.). No additional wiring needed.
 
-However, `ProjectManager::file_manager(&self, project: &SafeName) -> Result<FileManager>`
-would be a clean convenience. **(new)**, optional.
+### Config struct  ✅ DONE
 
-### Config struct
+Implemented in `src/cmd/config.rs` — see §Config loading above.
 
-`Config` does not exist yet. It needs:
-- A `Config` struct with `listen: String` (and maybe `state_dir`)
-- `Config::load(state_dir: &Path) -> Result<Config>` that reads `config.toml`
-- Default config creation for `config init`
-
-This lives in `src/cmd/config.rs` alongside the existing `ConfigOpts`.
-
-### Tool handler struct
+### Tool handler struct  ❌ NOT YET
 
 ```rust
 #[derive(Clone)]
@@ -291,37 +299,50 @@ struct McpHandler {
 Methods annotated with `#[tool(description = "...")]`, collected via
 `#[tool_router(server_handler)]` (tools-only pattern — no resources).
 
+This goes in `src/mcp/tools.rs` (file not yet created).
+
 ---
 
-## Dependencies to add to Cargo.toml
+## Dependencies to add to Cargo.toml  ✅ DONE
+
+All listed crates are now in `Cargo.toml`. We use `headers` crate for Basic auth
+parsing (instead of `tower-http::auth` — cleaner API for our custom middleware).
 
 | Crate | Feature set / notes |
 |-------|---------------------|
 | `rmcp` | `tool, tool_router, schemars` — MCP SDK |
 | `axum` | Router, middleware — HTTP framework |
-| `tower-http` | `auth` feature — Basic auth middleware (or custom) |
+| `tower-http` | Middleware utilities |
 | `tower` | Service trait for middleware |
-| `http` | Request types, header types |
-| `tokio-util` | May be needed for transport |
+| `headers` | Basic auth header parsing |
+| `tokio` | Async runtime (full features) |
+| `serde` | Serialization |
+| `miette` | Error handling |
+| `base64` | Base64 encoding |
+| `tracing` | Structured logging |
 
-Existing deps we already have and will use: `tokio`, `serde`, `tracing`,
-`miette`, `base64`.
+⚠️ `rmcp` features (`tool`, `tool_router`, `schemars`) are not explicitly
+   enabled in `Cargo.toml` — they appear to be pulled in via dependency
+   resolution (check during `tools.rs` implementation).
 
 ---
 
 ## Implementation order (suggested)
 
-1. Add `rmcp` + `axum` + `tower-http` deps
+1. Add `rmcp` + `axum` + `tower-http` deps  ✅ DONE
 2. Create `src/mcp/mod.rs`, `src/mcp/server.rs`, `src/mcp/tools.rs`
-3. Build `Config` struct + load from file
-4. Build `AppState` and auth middleware
-5. Implement `create_or_load_project` tool (most complex output formatting)
-6. Implement `list_projects` tool (simplest, no session token)
-7. Implement `bash` tool (core sandbox interaction)
-8. Implement `read`, `write`, `edit` tools (file operations)
-9. Implement `write_memory`, `read_memory`, `list_memories` tools
-10. Wire up `run_serve` in `src/cmd/serve.rs`
-11. Integration test
+   - `mod.rs`  ✅ DONE
+   - `server.rs`  ✅ DONE
+   - `tools.rs`  ❌ NOT YET
+3. Build `Config` struct + load from file  ✅ DONE
+4. Build `AppState` and auth middleware  ✅ DONE
+5. Implement `create_or_load_project` tool  ❌ NOT YET (ProjectInfo::Display formatting is done, but MCP handler not written)
+6. Implement `list_projects` tool  ❌ NOT YET
+7. Implement `bash` tool  ❌ NOT YET
+8. Implement `read`, `write`, `edit` tools  ❌ NOT YET
+9. Implement `write_memory`, `read_memory`, `list_memories` tools  ❌ NOT YET
+10. Wire up `run_serve` in `src/cmd/serve.rs`  ❌ NOT YET (stub)
+11. Integration test  ❌ NOT YET
 
 ---
 
@@ -347,22 +368,24 @@ Existing deps we already have and will use: `tokio`, `serde`, `tracing`,
   (one name per line, confirmation text) or raw content — inline code,
   no separate formatting helpers. Errors carry their own `Display` impls
   (tested below). The only complex formatting is `create_or_load_project`,
-  which should get a `Display` impl on `ProjectInfo` in `src/projects.rs`
-  with its own tests there.
+  which has a `Display` impl on `ProjectInfo` in `src/projects.rs`
+  with its own tests there.  ✅ DONE
 - **Unit tests live in source files** (`#[cfg(test)]` in `src/mcp/tools.rs`,
   `src/mcp/server.rs`, etc.). The `tests/` directory is reserved for
   binary-level integration (`tests/cli.rs`).
+  - `src/mcp/server.rs` tests  ✅ DONE (5 auth tests)
+  - `src/mcp/tools.rs` tests  ❌ NOT YET (file doesn't exist)
 
 ### What gets tested where
 
-| Location | What's tested |
-|----------|---------------|
-| `src/projects.rs` `#[cfg(test)]` | `ProjectInfo::Display` (complex formatting for `create_or_load_project`) |
-| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic
-| | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. |
-| `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid credentials, missing header, wrong password, invalid base64 (via `axum::test::TestServer`).
-| | Config loading — file parsing, CLI overrides, missing file defaults. |
-| `tests/cli.rs` | Binary life cycle — server boots, responds to HTTP, one full session flow, auth failure. |
+| Location | What's tested | Status |
+|----------|---------------|--------|
+| `src/projects.rs` `#[cfg(test)]` | `ProjectInfo::Display` (complex formatting for `create_or_load_project`) | ✅ DONE (multiple `test_display_*` tests) |
+| `src/mcp/tools.rs` `#[cfg(test)]` | Wiring glue — decoding session token, calling internal API, returning result/error. One success + one error per tool, unless there's new logic | ❌ NOT YET (file doesn't exist) |
+| | Handler integration — `ToolRouter::call` with a manually-constructed `ToolCallContext` (following rmcp's own test pattern). Verifies `#[tool]` / `#[tool_router]` macros wired correctly. One success per tool. | ❌ NOT YET |
+| `src/mcp/server.rs` `#[cfg(test)]` | Auth middleware — valid credentials, missing header, wrong password, invalid base64 (via `axum::test::TestServer`). | ✅ DONE (5 tests) |
+| | Config loading — file parsing, CLI overrides, missing file defaults. | ✅ DONE (in `src/cmd/config.rs`, 9 tests) |
+| `tests/cli.rs` | Binary life cycle — server boots, responds to HTTP, one full session flow, auth failure. | ❌ NOT YET |
 
 ### What we don't test at the MCP layer
 
