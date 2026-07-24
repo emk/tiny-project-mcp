@@ -1,9 +1,10 @@
 # File Manager — Read, Write, Edit
 
-> **Status:** Implemented, with tweaks. Clarifications:
-> - Phase order: truncate.rs first, then file_manager.rs, then wire-up.
+> **Status:** Implemented. Clarifications:
+> - Phase order: truncate.rs, then file_manager.rs, then Display impls, then wire-up.
 > - `NormalizedPath` is a poka-yoke: callers must normalize before calling.
-> - Return types are raw data structs; Display/formatting deferred.
+> - Return types are raw data structs with `Display` impls for MCP formatting.
+> - `FirstLineExceedsLimit` is a [`ReadError`] variant, *not* a [`ReadResult`] variant.
 > - Tests follow `MemoryManager` pattern; edit failure cases added.
 
 ## Implementation order (phased)
@@ -12,9 +13,8 @@ We work in phases, committing after each one, to stay within 128k context:
 
 1. **Phase 1 — `truncate.rs`:** Head truncation utility with tests. No `FileManager` yet.
 2. **Phase 2 — `file_manager.rs`:** `read`, `write`, `edit` with tests (including edit failure cases).
-3. **Phase 3 — Wire up:** Expose via `ProjectManager::file_manager()`, format messages (deferred to later).
-
-Phase 3 is deferred — see §Return types below.
+3. **Phase 3 — Display impls:** Add `Display` impls to `ReadResult`, `WriteResult`, and `EditResult` for MCP message formatting.
+4. **Phase 4 — Wire up:** Expose via `ProjectManager::file_manager()`.
 
 This document records the design for `FileManager`, a struct that provides
 `read`, `write`, and `edit` operations on files inside a project's sandbox
@@ -105,17 +105,16 @@ impl FileManager {
 }
 ```
 
-### Return types are raw data — formatting deferred
+### Return types are raw data structs
 
 FileManager methods return **raw information** needed to format output
-text, **not** pre-formatted strings. A higher layer (the MCP tool
-handler) reads these structs and builds the final message the LLM
-sees. This keeps FileManager testable and the message formatting
-logic in one place.
+text, **not** pre-formatted strings. The result structs carry the data
+needed for message formatting; each has a `Display` impl that produces
+the agent-facing message (see §Expected output messages).
 
-**Phase 3 deferred:** `Display` impls or formatting functions on the
-return types (to produce the agent-facing messages in §Expected output
-messages) will be added when the MCP server is wired up, not now.
+This keeps FileManager testable and the message formatting logic
+co-located with the types that carry the data, while letting callers
+work with structured data when they need it.
 
 ```rust
 pub struct ReadResult {
@@ -138,9 +137,6 @@ pub enum ReadStatus {
     /// Everything fits — content contains all requested/available
     /// lines and none were truncated.
     Complete,
-    /// The first line by itself exceeds the byte limit.
-    /// `content` is empty.
-    FirstLineExceedsLimit { line_bytes: u64 },
     /// The built-in truncation cap (2000 lines / 50 KB) was hit.
     Truncated { truncated_by: TruncatedBy },
     /// A user-specified `limit` stopped before the end of the file.
@@ -160,6 +156,8 @@ pub struct WriteResult {
 pub struct EditResult {
     /// Number of replacements applied.
     pub patches_applied: usize,
+    /// The normalized path that was edited.
+    pub path: NormalizedPath,
 }
 
 pub struct Edit {
@@ -168,7 +166,7 @@ pub struct Edit {
 }
 ```
 
-### Expected output messages (formatted by the MCP tool handler)
+### Expected output messages (from `Display` impls)
 
 Pi-agent returns to the model the minimal text below — no extra
 preamble, no line numbers, no diff, just content + continuation
@@ -180,19 +178,28 @@ are (or will be) present in public training data that will find its
 way into future agents, and because they're part of the agent-facing
 interface.
 
-**`read` — five message variants:**
+**`read` — four message variants (from `ReadResult::Display`):**
 
 | Variant | Message |
 |---|---|
-| First line exceeds 50 KB | `[Line {line} is {size}, exceeds 50KB limit. Use bash: sed -n '{line}p' '{path}' \| head -c 50000]` |
-| Truncated by line limit | `{content}\n\n[Showing lines {start}-{end} of {total}. Use offset={next} to continue.]` |
-| Truncated by byte limit | `{content}\n\n[Showing lines {start}-{end} of {total} (50KB limit). Use offset={next} to continue.]` |
-| User limit stopped early | `{content}\n\n[{remaining} more lines in file. Use offset={next} to continue.]` |
-| Everything fits | `{content}` (bare text, no suffix) |
+| `Complete` | `{content}` (bare text, no suffix) |
+| `Truncated { Lines }` | `{content}\n\n[Showing lines {start}-{end} of {total}. Use offset={next} to continue.]` |
+| `Truncated { Bytes }` | `{content}\n\n[Showing lines {start}-{end} of {total} (50KB limit). Use offset={next} to continue.]` |
+| `UserLimitReached` | `{content}\n\n[{remaining} more lines in file. Use offset={next} to continue.]` |
 
-**`write`:** `Successfully wrote {n} bytes to {path}`
+The `FirstLineExceedsLimit` case is not a `ReadStatus` — it is an
+**error** variant on [`ReadError`] and its `Display` message is:
 
-**`edit`:** `Successfully replaced {n} block(s) in {path}.`
+```
+[Line {line} is {size}, exceeds 50KB limit. Use bash: ...]
+```
+
+(Exact format in `src/files/mod.rs`; the bash command may vary by
+platform.)
+
+**`write` (from `WriteResult::Display`):** `Successfully wrote {n} bytes to {path}`
+
+**`edit` (from `EditResult::Display`):** `Successfully replaced {n} block(s) in {path}.`
 
 No diff or patch is sent to the LLM — those are TUI-only metadata.
 
@@ -344,7 +351,7 @@ pi-agent's `EditToolDetails`). Not yet.
 1. Create parent directories with `std::fs::create_dir_all`.
 2. Write file with `std::fs::write` (overwrites if exists, creates if not).
 3. Return `WriteResult { bytes_written, path }`.
-   The tool handler formats: `Successfully wrote {n} bytes to {path}`
+   Display produces: `Successfully wrote {n} bytes to {path}`
 
 ## 5. Tests (file_manager.rs)
 

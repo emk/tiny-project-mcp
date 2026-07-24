@@ -67,6 +67,57 @@ pub struct ReadResult {
     pub status: ReadStatus,
 }
 
+impl fmt::Display for ReadResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.status {
+            ReadStatus::Complete => {
+                write!(f, "{}", self.content)
+            }
+            ReadStatus::Truncated { truncated_by } => {
+                let start = self.offset;
+                // We use saturating math in agent-facing output, because this
+                // should never actually produce an error, and if it did, we'd
+                // probably be fine anyway.
+                let end = self
+                    .offset
+                    .saturating_add(self.output_lines)
+                    .saturating_sub(1);
+                let next = start.saturating_add(self.output_lines);
+                let suffix = match truncated_by {
+                    truncate::TruncatedBy::Lines => {
+                        format!(
+                            "[Showing lines {start}-{end} of {total}. Use offset={next} to continue.]",
+                            total = self.total_lines
+                        )
+                    }
+                    truncate::TruncatedBy::Bytes => {
+                        format!(
+                            "[Showing lines {start}-{end} of {total} (50KB limit). Use offset={next} to continue.]",
+                            total = self.total_lines
+                        )
+                    }
+                };
+                if self.content.is_empty() {
+                    write!(f, "{suffix}")
+                } else {
+                    write!(f, "{}\n\n{suffix}", self.content)
+                }
+            }
+            ReadStatus::UserLimitReached { remaining_lines } => {
+                let next = self.offset.saturating_add(self.output_lines);
+                let suffix = format!(
+                    "[{remaining_lines} more lines in file. Use offset={next} to continue.]"
+                );
+                if self.content.is_empty() {
+                    write!(f, "{suffix}")
+                } else {
+                    write!(f, "{}\n\n{suffix}", self.content)
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Error types
 // ---------------------------------------------------------------------------
@@ -276,7 +327,17 @@ pub struct WriteResult {
     /// Number of bytes written.
     pub bytes_written: usize,
     /// The normalized path that was written to.
-    pub path: String,
+    pub path: NormalizedPath,
+}
+
+impl fmt::Display for WriteResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Successfully wrote {} bytes to {}",
+            self.bytes_written, self.path
+        )
+    }
 }
 
 /// A single edit operation: replace `old_text` with `new_text`.
@@ -296,6 +357,18 @@ pub struct EditResult {
     /// Number of patches applied (always equal to the number of
     /// [`Edit`] entries on success).
     pub patches_applied: usize,
+    /// The normalized path that was edited.
+    pub path: NormalizedPath,
+}
+
+impl fmt::Display for EditResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Successfully replaced {} block(s) in {}.",
+            self.patches_applied, self.path
+        )
+    }
 }
 
 /// Manages file read/write/edit for a single project.
@@ -415,7 +488,7 @@ impl FileManager {
 
         Ok(WriteResult {
             bytes_written,
-            path: path.to_string(),
+            path: path.clone(),
         })
     }
 
@@ -567,6 +640,7 @@ impl FileManager {
 
         Ok(EditResult {
             patches_applied: total_edits,
+            path: path.clone(),
         })
     }
 }
@@ -900,7 +974,7 @@ mod tests {
             mgr.write(&normalized("/hello.txt"), "hello world").unwrap();
 
         assert_eq!(result.bytes_written, 11);
-        assert_eq!(result.path, "/hello.txt");
+        assert_eq!(result.path.to_string(), "/hello.txt");
 
         // Verify the file was created with the correct content.
         let file_path = dir.child("my-project").child("hello.txt");
@@ -920,7 +994,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(result.bytes_written, 14);
-        assert_eq!(result.path, "/files/subdir/doc.md");
+        assert_eq!(result.path.to_string(), "/files/subdir/doc.md");
 
         // Verify the file was created under nested directories.
         let file_path = dir
@@ -987,7 +1061,7 @@ mod tests {
             .write(&normalized("/./foo/../bar/doc.md"), "content")
             .unwrap();
 
-        assert_eq!(result.path, "/bar/doc.md");
+        assert_eq!(result.path.to_string(), "/bar/doc.md");
 
         // File should appear at the resolved path.
         let file_path = dir.child("my-project").child("bar").child("doc.md");
@@ -1050,6 +1124,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(result.patches_applied, 1);
+        assert_eq!(result.path.to_string(), "/hello.txt");
         assert_eq!(
             std::fs::read_to_string(file_path.path()).unwrap(),
             "goodbye world"
@@ -1079,6 +1154,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(result.patches_applied, 2);
+        assert_eq!(result.path.to_string(), "/list.txt");
         assert_eq!(
             std::fs::read_to_string(file_path.path()).unwrap(),
             "one\nbeta\nthree"
@@ -1112,6 +1188,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(result.patches_applied, 3);
+        assert_eq!(result.path.to_string(), "/sections.txt");
         assert_eq!(
             std::fs::read_to_string(file_path.path()).unwrap(),
             "X\nY\nZ"
