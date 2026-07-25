@@ -74,12 +74,14 @@ fn parse_bearer_token(stdout: &str) -> String {
     for (i, line) in lines.iter().enumerate() {
         if *line == "Bearer token:" {
             // Token is on the next line, indented with two spaces.
-            if let Some(token_line) = lines.get(i + 1) {
+            if let Some(token_line) = lines.get(i.strict_add(1)) {
                 return token_line.trim().to_string();
             }
         }
     }
-    panic!("could not find 'Bearer token:' followed by token in stdout:\n{stdout}");
+    panic!(
+        "could not find 'Bearer token:' followed by token in stdout:\n{stdout}"
+    );
 }
 
 /// Build custom HTTP headers for the rmcp transport (Bearer auth).

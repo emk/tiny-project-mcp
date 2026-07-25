@@ -107,6 +107,8 @@ fn print_bearer_token(name: &SafeName, password: &str) {
     println!("Bearer token:");
     println!("  {encoded}");
     println!();
-    println!("  → Set your client's auth mode to \"Bearer\" and paste this token.");
+    println!(
+        "  → Set your client's auth mode to \"Bearer\" and paste this token."
+    );
     println!("  → Save this token now — it won't be shown again.");
 }
