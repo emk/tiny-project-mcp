@@ -38,14 +38,14 @@ tool create_or_load_project
 
 Standard `pi`-style agent tools, with a `session_token` first parameter. The guidelines below are from the `pi` agent design: they keep the prompt tiny and rely on the model's existing command-line knowledge.
 
-#### read
+#### project_read
 
 Read the contents of a file. Supports text files. The original supports (jpg, png, gif, webp, bmp), which were sent as attachments, but we don't (yet). For text files, output is truncated to 2000 lines or 50 KB (whichever is hit first). Use offset/limit for large files.
 
-**Pi-agent guidelines:** Use `read` to examine files instead of `cat` or `sed`.
+**Pi-agent guidelines:** Use `project_read` to examine files instead of `cat` or `sed`.
 
 ```
-tool read
+tool project_read
   session_token: string  — Project session token from create_or_load_project.
   path: string           — Path inside the sandbox VFS (relative or absolute).
   offset?: number        — Line number to start reading from (1-indexed).
@@ -53,19 +53,19 @@ tool read
 → string
 ```
 
-#### bash
+#### project_bash
 
 Execute a bash command inside the project sandbox. Returns stdout and stderr. Output is truncated to the last 2000 lines or 50 KB.
 
 ```
-tool bash
+tool project_bash
   session_token: string  — Project session token from create_or_load_project.
   command: string        — Bash command to execute.
   timeout?: number       — Timeout in seconds.
 → string
 ```
 
-#### edit
+#### project_edit
 
 Edit a single file using exact text replacement. Supports multiple disjoint, non-overlapping edits in one call. Each `oldText` must match a unique region of the original file. Invalid edits fail with a clear error message.
 
@@ -75,7 +75,7 @@ Edit a single file using exact text replacement. Supports multiple disjoint, non
 - When changing multiple separate locations in one file, use one tool call with multiple entries in `edits[]` instead of multiple tool calls.
 
 ```
-tool edit
+tool project_edit
   session_token: string  — Project session token from create_or_load_project.
   path: string           — Path to the file to edit.
   edits: {
@@ -85,14 +85,14 @@ tool edit
 → string
 ```
 
-#### write
+#### project_write
 
 Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.
 
-**Pi-agent guidelines:** Use `write` only for new files or complete rewrites. For targeted changes, prefer `edit`.
+**Pi-agent guidelines:** Use `project_write` only for new files or complete rewrites. For targeted changes, prefer `project_edit`.
 
 ```
-tool write
+tool project_write
   session_token: string  — Project session token from create_or_load_project.
   path: string           — Path to the file to write.
   content: string        — Content to write to the file.

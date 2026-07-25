@@ -66,4 +66,4 @@ See [Claude memory notes](./claude-memory-notes.md).
 - `read_memory(session_token: string, name: string) -> { description: string, body: string }`
 - `list_memory(session_token: string) -> { name: string, description: string }[]`
 
-Anything more complicated with files and memories uses `bash`.
+Anything more complicated with files and memories uses `project_bash`.

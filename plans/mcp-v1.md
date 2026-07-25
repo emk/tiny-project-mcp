@@ -54,9 +54,10 @@ factories.
 
 ## Design decisions
 
-1. **Bare tool names** — `read`, `bash`, `edit`, `write`, `write_memory`,
-   `read_memory`, `list_memories`, `list_projects`, `create_or_load_project`.
-   No `project_` prefix for v1.
+1. **Tool names** — `project_read`, `project_bash`, `project_edit`,
+   `project_write`, `write_memory`, `read_memory`, `list_memories`,
+   `list_projects`, `create_or_load_project`. File agent tools use a
+   `project_` prefix; memory and project-management tools are bare.
 
 2. **Output format** — pi-agent style:
    - Success: bare text (no decoration).
@@ -71,7 +72,7 @@ factories.
        done.
    - Other list tools (`list_projects`, `list_memories`) return simple
      line-per-item text.
-   - `read`/`write`/`edit` use the exact message formats from
+   - `project_read`/`project_write`/`project_edit` use the exact message formats from
      `plans/file-manager.md`.
 
 3. **Error handling** — Internal APIs return `miette::Result` with rich
@@ -298,8 +299,9 @@ Methods annotated with `#[tool(description = "...")]`, collected via
 `#[tool_router(server_handler)]` (tools-only pattern — no resources).
 
 The struct and macros are wired up in `src/mcp/tools.rs`. Has handlers
-for `read`, `write`, `edit`, `bash`, `list_projects`, `create_or_load_project`,
-`write_memory`, `read_memory`, and `list_memories`.
+for `project_read`, `project_write`, `project_edit`, `project_bash`,
+`list_projects`, `create_or_load_project`, `write_memory`, `read_memory`,
+and `list_memories`.
 
 ---
 
@@ -338,8 +340,8 @@ parsing (accepts `Bearer`).
 4. Build `AppState` and auth middleware  ✅ DONE
 5. Implement `create_or_load_project` tool  ✅ DONE
 6. Implement `list_projects` tool  ✅ DONE
-7. Implement `bash` tool  ✅ DONE
-8. Implement `read`, `write`, `edit` tools  ✅ DONE
+7. Implement `project_bash` tool  ✅ DONE
+8. Implement `project_read`, `project_write`, `project_edit` tools  ✅ DONE
 9. Implement `write_memory`, `read_memory`, `list_memories` tools  ✅ DONE
 10. Wire up `run_serve` in `src/cmd/serve.rs`  🔄 IN PROGRESS
 11. Integration test  ❌ NOT YET

@@ -1,8 +1,8 @@
 //! MCP tool handlers for project sandbox operations.
 //!
-//! Implements all project-facing tools: `read`, `write`, `edit`, `bash`,
-//! `list_projects`, `create_or_load_project`, `write_memory`, `read_memory`,
-//! and `list_memories`. Each extracts the authenticated user from the HTTP
+//! Implements all project-facing tools: `project_read`, `project_write`,
+//! `project_edit`, `project_bash`, `list_projects`, `create_or_load_project`,
+//! `write_memory`, `read_memory`, and `list_memories`. Each extracts the authenticated user from the HTTP
 //! request, decodes the session token, and delegates to the corresponding
 //! internal API.
 //!
@@ -71,7 +71,7 @@ pub struct CreateOrLoadProjectParams {
     pub name: String,
 }
 
-/// Parameters for the `read` tool.
+/// Parameters for the `project_read` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct ReadParams {
     /// Project session token from create_or_load_project.
@@ -86,7 +86,7 @@ pub struct ReadParams {
     pub limit: Option<usize>,
 }
 
-/// Parameters for the `write` tool.
+/// Parameters for the `project_write` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct WriteParams {
     /// Project session token from create_or_load_project.
@@ -97,7 +97,7 @@ pub struct WriteParams {
     pub content: String,
 }
 
-/// Parameters for the `edit` tool.
+/// Parameters for the `project_edit` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct EditParams {
     /// Project session token from create_or_load_project.
@@ -119,7 +119,7 @@ pub struct EditPatch {
     pub new_text: String,
 }
 
-/// Parameters for the `bash` tool.
+/// Parameters for the `project_bash` tool.
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct BashParams {
     /// Project session token from create_or_load_project.
@@ -258,7 +258,7 @@ impl McpHandler {
     #[tool(
         description = "Read the contents of a file. Supports text files. Uses offset/limit for large files."
     )]
-    fn read(
+    fn project_read(
         &self,
         Extension(parts): Extension<http::request::Parts>,
         Parameters(params): Parameters<ReadParams>,
@@ -280,7 +280,7 @@ impl McpHandler {
     #[tool(
         description = "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories."
     )]
-    fn write(
+    fn project_write(
         &self,
         Extension(parts): Extension<http::request::Parts>,
         Parameters(params): Parameters<WriteParams>,
@@ -299,7 +299,7 @@ impl McpHandler {
     #[tool(
         description = "Edit a single file using exact text replacement. Supports multiple disjoint, non-overlapping edits in one call. Each edits[].oldText must match a unique region of the original file. Invalid edits fail with a clear error message."
     )]
-    fn edit(
+    fn project_edit(
         &self,
         Extension(parts): Extension<http::request::Parts>,
         Parameters(params): Parameters<EditParams>,
@@ -329,7 +329,7 @@ impl McpHandler {
     #[tool(
         description = "Execute a bash command inside the project sandbox. Returns stdout and stderr. Exit code is included only when non-zero."
     )]
-    async fn bash(
+    async fn project_bash(
         &self,
         Extension(parts): Extension<http::request::Parts>,
         Parameters(params): Parameters<BashParams>,
@@ -437,7 +437,7 @@ impl ServerHandler for McpHandler {
             concat!(
                 "Project sandbox environment.\n",
                 "Available tools: list_projects, create_or_load_project,",
-                "read, write, edit, bash,",
+                "project_read, project_write, project_edit, project_bash,",
                 "write_memory, read_memory, list_memories.\n",
                 "Use create_or_load_project to open a project and get a session token.\n",
                 "Pass the session_token to all subsequent tool calls.\n",

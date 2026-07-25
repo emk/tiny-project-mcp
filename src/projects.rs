@@ -110,12 +110,21 @@ impl std::fmt::Display for ProjectInfo {
         // schema, but a terse reminder helps the model select tools.
         writeln!(f, "## Commands")?;
         writeln!(f)?;
-        writeln!(f, "- `read(path, offset?, limit?)` — Read file contents.")?;
-        writeln!(f, "- `write(path, content)` — Write or overwrite files.")?;
-        writeln!(f, "- `edit(path, edits)` — Apply exact-text replacements.")?;
         writeln!(
             f,
-            "- `bash(command, timeout?)` — Execute commands in \
+            "- `project_read(path, offset?, limit?)` — Read file contents."
+        )?;
+        writeln!(
+            f,
+            "- `project_write(path, content)` — Write or overwrite files."
+        )?;
+        writeln!(
+            f,
+            "- `project_edit(path, edits)` — Apply exact-text replacements."
+        )?;
+        writeln!(
+            f,
+            "- `project_bash(command, timeout?)` — Execute commands in \
              the sandbox."
         )?;
         writeln!(
@@ -136,16 +145,16 @@ impl std::fmt::Display for ProjectInfo {
         writeln!(f)?;
         writeln!(
             f,
-            "- **read**: Use to examine files instead of `cat` or `sed`."
+            "- **project_read**: Use to examine files instead of `cat` or `sed`."
         )?;
         writeln!(
             f,
-            "- **write**: Only for new files or complete rewrites. \
-             Prefer `edit` for targeted changes."
+            "- **project_write**: Only for new files or complete rewrites. \
+             Prefer `project_edit` for targeted changes."
         )?;
         writeln!(
             f,
-            "- **edit**: Each `oldText` must match exactly and be \
+            "- **project_edit**: Each `oldText` must match exactly and be \
              unique. Multiple disjoint edits per call are fine. Edits \
              apply against the original file, not sequentially. Keep \
              `oldText` as short as possible while still unique. Edits
@@ -153,7 +162,7 @@ impl std::fmt::Display for ProjectInfo {
         )?;
         writeln!(
             f,
-            "- **bash**: Use for everything else — shell pipelines, \
+            "- **project_bash**: Use for everything else — shell pipelines, \
              file ops with flags, `grep`, `sort`, `jq`, `js`, etc."
         )?;
         writeln!(
@@ -846,20 +855,20 @@ mod tests {
 
         // Commands section with tool summaries.
         assert!(output.contains("## Commands"));
-        assert!(output.contains("`read(path"));
-        assert!(output.contains("`write(path"));
-        assert!(output.contains("`edit(path"));
-        assert!(output.contains("`bash(command"));
+        assert!(output.contains("`project_read(path"));
+        assert!(output.contains("`project_write(path"));
+        assert!(output.contains("`project_edit(path"));
+        assert!(output.contains("`project_bash(command"));
         assert!(output.contains("`write_memory(name"));
         assert!(output.contains("`read_memory(name"));
         assert!(output.contains("`list_memories()"));
 
         // Guidelines section.
         assert!(output.contains("## Guidelines"));
-        assert!(output.contains("**read**:"));
-        assert!(output.contains("**write**:"));
-        assert!(output.contains("**edit**:"));
-        assert!(output.contains("**bash**:"));
+        assert!(output.contains("**project_read**:"));
+        assert!(output.contains("**project_write**:"));
+        assert!(output.contains("**project_edit**:"));
+        assert!(output.contains("**project_bash**:"));
         assert!(output.contains("**memory**:"));
 
         // No Files or Memories sections when empty.

@@ -64,10 +64,10 @@ You should be in business! If you get stuck, please file an issue.
 
 ### Pi-inspired commands
 
-- `read`: Read a file, or part of a file.
-- `write`: Write an entire file.
-- `edit`: Edit a file.
-- `bash`: Run code in the `tinysandbox`-provided sandbox shell.
+- `project_read`: Read a file, or part of a file.
+- `project_write`: Write an entire file.
+- `project_edit`: Edit a file.
+- `project_bash`: Run code in the `tinysandbox`-provided sandbox shell.
 
 ### Memory commands
 
