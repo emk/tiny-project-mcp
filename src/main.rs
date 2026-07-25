@@ -46,7 +46,7 @@ async fn main() -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| {
                     tracing_subscriber::EnvFilter::new(
-                        "tinysandbox_projects_mcp=info,warn",
+                        "tiny_project_mcp=info,warn",
                     )
                 }),
         )
