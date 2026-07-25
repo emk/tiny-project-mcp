@@ -28,7 +28,7 @@ fn port_from_listen(listen: &str) -> Result<u16> {
 ///
 /// Must remain valid TOML that deserialises to [`Config`]. If you add a field
 /// to [`Config`], add it here too — this is the sole source of default values.
-const DEFAULT_CONFIG_TOML: &str = r##"# tinysandbox-projects-mcp configuration
+const DEFAULT_CONFIG_TOML: &str = r##"# tiny-project-mcp configuration
 # Created by `config init`. Edit this file to configure the server.
 
 # Address and port for the MCP server to listen on.

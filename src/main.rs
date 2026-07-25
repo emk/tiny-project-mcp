@@ -21,7 +21,7 @@ use prelude::*;
 
 /// A CLI sandbox + project management MCP server for LLM chat UIs
 #[derive(Parser)]
-#[command(name = "tinysandbox-projects-mcp")]
+#[command(name = "tiny-project-mcp")]
 #[command(version, about)]
 struct Cli {
     #[command(subcommand)]

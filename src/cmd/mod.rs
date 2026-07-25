@@ -27,5 +27,5 @@ pub fn resolve_state_dir(cli_path: Option<String>) -> Result<PathBuf> {
         )
     })?;
 
-    Ok(base.join("tinysandbox-projects-mcp"))
+    Ok(base.join("tiny-project-mcp"))
 }

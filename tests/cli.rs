@@ -33,7 +33,7 @@ const TEST_PORT: u16 = 21234;
 
 /// Path to the project binary.
 fn project_binary() -> std::path::PathBuf {
-    assert_cmd::cargo::cargo_bin("tinysandbox-projects-mcp")
+    assert_cmd::cargo::cargo_bin("tiny-project-mcp")
 }
 
 /// Run a one-shot CLI command and return stdout as a trimmed string.

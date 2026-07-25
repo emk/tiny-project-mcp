@@ -1,4 +1,4 @@
-# tinysandbox-projects-mcp sandbox test script
+# tiny-project-mcp sandbox test script
 #
 # Exercises core sandbox builtins and outputs accumulated results to
 # /output.txt. Each section is delimited by "=== SECTION NAME ==="

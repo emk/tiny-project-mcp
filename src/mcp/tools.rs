@@ -429,8 +429,8 @@ impl ServerHandler for McpHandler {
                 .build(),
         )
         .with_server_info(
-            Implementation::new("tinysandbox-projects", env!("CARGO_PKG_VERSION"))
-                .with_title("Tinysandbox Projects"),
+            Implementation::new("tiny-project", env!("CARGO_PKG_VERSION"))
+                .with_title("Tiny Project MCP"),
         )
         .with_instructions(
             // pi-agent style tool usage instructions

@@ -13,10 +13,10 @@ This document answers the three server-side design questions: configuration layo
 
 ## 1. Configuration & state directory
 
-Everything lives under a single **state directory**, passed via `--state-dir` (or `TINYSANDBOX_PROJECTS_STATE_DIR` env var, defaulting to `$XDG_DATA_HOME/tinysandbox-projects-mcp` → `~/.local/share/tinysandbox-projects-mcp/` on Linux).
+Everything lives under a single **state directory**, passed via `--state-dir` (or `TINYSANDBOX_PROJECTS_STATE_DIR` env var, defaulting to `$XDG_DATA_HOME/tiny-project-mcp` → `~/.local/share/tiny-project-mcp/` on Linux).
 
 ```
-~/.local/share/tinysandbox-projects-mcp/
+~/.local/share/tiny-project-mcp/
 ├── config.toml
 └── users/
     └── alice/
@@ -80,26 +80,26 @@ Key details:
 
 ## 2. CLI subcommands
 
-Binary name: `tinysandbox-projects-mcp`.
+Binary name: `tiny-project-mcp`.
 
 ```
-tinysandbox-projects-mcp [config|users|serve] [args...]
+tiny-project-mcp [config|users|serve] [args...]
 ```
 
-### `tinysandbox-projects-mcp config`
+### `tiny-project-mcp config`
 
 ```
-tinysandbox-projects-mcp config init [--state-dir PATH]       Create default config.toml
+tiny-project-mcp config init [--state-dir PATH]       Create default config.toml
 ```
 
 Implementation: `ConfigOpts` → `run_config`. Uses `serde` + `toml` on the `Config` struct.
 
-### `tinysandbox-projects-mcp users`
+### `tiny-project-mcp users`
 
 ```
-tinysandbox-projects-mcp users add <username>         Create user (prints bearer token)
-tinysandbox-projects-mcp users token <username>       Generate new token (prints bearer token)
-tinysandbox-projects-mcp users list                   List user names
+tiny-project-mcp users add <username>         Create user (prints bearer token)
+tiny-project-mcp users token <username>       Generate new token (prints bearer token)
+tiny-project-mcp users list                   List user names
 ```
 
 Password hashing with `argon2`:
@@ -120,10 +120,10 @@ let parsed = PasswordHash::new(&stored)?;
 parsed.verify_password(&[&Argon2::default()], password.as_bytes())?;
 ```
 
-### `tinysandbox-projects-mcp serve`
+### `tiny-project-mcp serve`
 
 ```
-tinysandbox-projects-mcp serve [--state-dir PATH]     # Override default state dir
+tiny-project-mcp serve [--state-dir PATH]     # Override default state dir
                 [--listen ADDR]         # Override config.toml listen
                 [--tls-cert FILE]       # Override config.toml TLS
                 [--tls-key FILE]

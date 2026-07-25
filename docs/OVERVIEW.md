@@ -1,4 +1,4 @@
-# tinysandbox-projects-mcp
+# tiny-project-mcp
 
 The goal of this project: Provide a single, self-contained MCP that upgrades basic web-based LLM chat UIs with a notion of project state and a simple CLI sandbox.
 

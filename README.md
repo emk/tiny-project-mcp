@@ -1,12 +1,11 @@
-# "Tinysandbox Projects" MCP (not associated with `tinysandbox`)
+#  Tiny Projects MCP
 
 This MCP is designed to extend the `llama-server` web UI and similar chat interfaces with:
 
-- **Projects,** loosely inspired by the Claude web UI. Projects have their own prompts, files and memories. Important difference from Claude-style projects include (1) conversations can't be added to projects, (2) all the project features are provided by an MCP, and (3) there isn't a web UI to see the project state. Though that might be interesting to add.
+- **Projects,** loosely inspired by the Claude web UI. Projects have their own prompts, files and memories.
+  - Important difference from Claude-style projects include (1) conversations can't be added to projects, (2) all the project features are provided by an MCP, and (3) there isn't a web UI to see the project state. Though that might be interesting to add.
 - A **sandbox** which can run simple shell commands using the excellent [`tinysandbox`](https://github.com/danthegoodman1/tinysandbox)!
 - **User accounts** to support multiple local users.
-
-To be clear, **this project is not associated with `tinysandbox`.** It just packages `tinysandbox` up together with a disk-backed VFS driver for persistent files, an MCP interface, an ultra-simple memory system, and a user account management system.
 
 ## Project layout
 
@@ -22,35 +21,35 @@ A project is a virtual filesystem containing:
 Install the binary using `cargo` for now:
 
 ```sh
-cargo install --locked tinysandbox-projects-mcp
+cargo install --locked tiny-project-mcp
 ```
 
 Initialize a configuration file:
 
 ```sh
-tinysandbox-projects-mcp config init
+tiny-project-mcp config init
 ```
 
 The default configuration file is set up to work with `llama-server`'s web UI on `http://localhost:8080/`. If you want to serve it in another configuration:
 
 1. Do your security homework. Consider putting it behind a fully private SSL proxy, possibly `tailscale serve` or something similar.
-2. Edit the config file to have the right hostnames and ports for your setup. `tinysandbox-projects-mcp` supports CORS.
+2. Edit the config file to have the right hostnames and ports for your setup. `tiny-project-mcp` supports CORS.
 
 **DO NOT EXPOSE THIS ANYWHERE BUT `localhost` WITHOUT UNDERSTANDING EXACTLY WHAT YOU'RE DOING.**
 
 At any point, you can see the configuration using:
 
 ```sh
-tinysandbox-projects-mcp config urls
+tiny-project-mcp config urls
 ```
 
 Next, add a user:
 
 ```sh
-tinysandbox-projects-mcp users add jsmith
+tiny-project-mcp users add jsmith
 ```
 
-This will print out a token. **Save this token somewhere secure!** Then, go into `llama-server`'s web UI (or another of your choice), and add the MCP. Enter the URL printed by `tinysandbox-projects-mcp config urls`, enable authentication, and enter the token provided by `users add`. If you have followed these steps correctly, you should now be able get started! Tell your model:
+This will print out a token. **Save this token somewhere secure!** Then, go into `llama-server`'s web UI (or another of your choice), and add the MCP. Enter the URL printed by `tiny-project-mcp config urls`, enable authentication, and enter the token provided by `users add`. If you have followed these steps correctly, you should now be able get started! Tell your model:
 
 > Create me a project sandbox named `test`, and tell me what you see.
 

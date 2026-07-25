@@ -1,7 +1,7 @@
 
 
 # Look up our CLI version (which should match our other package versions).
-VERSION := `cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "tinysandbox-projects-mcp") | .version'`
+VERSION := `cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "tiny-project-mcp") | .version'`
 
 # Run all our pre-commit checks.
 check:
@@ -15,7 +15,7 @@ check-sandbox:
     cargo fmt -- --check # +nightly is even better, but not always available.
     cargo clippy --all-targets --all-features -- -D warnings
     cargo deny check --disable-fetch
-    cargo test --all-features --bin tinysandbox-projects-mcp
+    cargo test --all-features --bin tiny-project-mcp
 
 # Print the current version.
 version:

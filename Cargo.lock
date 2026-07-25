@@ -3028,24 +3028,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinysandbox"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ea035ceb78bd8cd6e04ed66d1718e1a55d8778eeaf925bc5271d2d2f211e4b3"
-dependencies = [
- "base64",
- "jaq-core",
- "jaq-json",
- "jaq-std",
- "regex",
- "serde",
- "serde_json",
- "tokio",
- "wasmtime",
-]
-
-[[package]]
-name = "tinysandbox-projects-mcp"
+name = "tiny-project-mcp"
 version = "0.1.0"
 dependencies = [
  "argon2",
@@ -3075,6 +3058,23 @@ dependencies = [
  "tower-http 0.7.0",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "tinysandbox"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ea035ceb78bd8cd6e04ed66d1718e1a55d8778eeaf925bc5271d2d2f211e4b3"
+dependencies = [
+ "base64",
+ "jaq-core",
+ "jaq-json",
+ "jaq-std",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "wasmtime",
 ]
 
 [[package]]
