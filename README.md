@@ -7,6 +7,10 @@ This MCP is designed to extend the `llama-server` web UI and similar chat interf
 - A **sandbox** which can run simple shell commands using the excellent [`tinysandbox`](https://github.com/danthegoodman1/tinysandbox)!
 - **User accounts** to support multiple local users.
 
+<video src="https://github.com/emk/tiny-project-mcp/releases/download/demo/tiny-project-mcp.mp4"
+       autoplay loop muted playsinline controls width="600"
+       style="max-width: 100%;"></video>
+
 ## Project layout
 
 A project is a virtual filesystem containing:
